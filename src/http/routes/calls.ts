@@ -14,7 +14,7 @@
  * identidad-teléfono; aquí solo se analiza el texto.
  */
 import type { FastifyInstance } from "fastify";
-import { runJson, suggestModel } from "../../ai/agent";
+import { runJson, suggestModel, comoDato } from "../../ai/agent";
 
 const MAX_TRANSCRIPT_CHARS = 100_000;
 
@@ -272,9 +272,7 @@ ${baremoDe(programa)}
 - Español de España. NO inventes: si algo no está en la transcripción, dilo en la dimensión correspondiente (score bajo / campo null), no lo rellenes a ojo.
 
 TRANSCRIPCIÓN (Plaud):
----
-${transcript}
----
+${comoDato(transcript, "transcripcion")}
 
 Responde ÚNICAMENTE con un objeto JSON con EXACTAMENTE estas claves: ${SCHEMA_KEYS.join(", ")}.`;
 }

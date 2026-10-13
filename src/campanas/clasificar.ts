@@ -29,7 +29,7 @@
  *     siempre. Nunca bloquea una respuesta.
  */
 
-import { runJson, bulkModel } from "../ai/agent";
+import { runJson, bulkModel, comoDato } from "../ai/agent";
 
 export type ClaseIA = "afirmativo" | "negativo" | "confuso";
 
@@ -54,7 +54,8 @@ PREGUNTA: "${pregunta}"
 
 El ortodoncista ha contestado:
 
-RESPUESTA: "${t}"
+RESPUESTA:
+${comoDato(t, "respuesta")}
 
 Clasifica la RESPUESTA en una de estas tres clases, desde el punto de vista de si
 contesta a la pregunta:

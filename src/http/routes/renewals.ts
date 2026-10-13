@@ -18,7 +18,7 @@
  * aquí, cámbialas allí.
  */
 import type { FastifyInstance } from "fastify";
-import { runJson, suggestModel } from "../../ai/agent";
+import { runJson, suggestModel, comoDato } from "../../ai/agent";
 
 const MAX_TRANSCRIPT_CHARS = 100_000;
 
@@ -111,9 +111,7 @@ CAMPOS
 - "confianza": "alta" si la transcripción da material claro; "media" si falta contexto; "baja" si es corta, pobre o no se distingue quién habla.
 
 TRANSCRIPCIÓN (Plaud):
----
-${transcript}
----
+${comoDato(transcript, "transcripcion")}
 
 Responde ÚNICAMENTE con un objeto JSON con EXACTAMENTE estas claves: ${SCHEMA_KEYS.join(", ")}.`;
 }

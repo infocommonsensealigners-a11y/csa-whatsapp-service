@@ -11,7 +11,7 @@
  * (p. ej. una fecha límite distinta que Fran ya pactó en la llamada).
  */
 import type { FastifyInstance } from "fastify";
-import { runJson, suggestModel } from "../../ai/agent";
+import { runJson, suggestModel, comoDato } from "../../ai/agent";
 import { buildPromptRecepcion, validateRecepcion } from "./proposalsRecepcion";
 import { buildPromptInmersionMarpe, validateInmersionMarpe } from "./proposalsInmersionMarpe";
 import { buildPromptPack3, validatePack3 } from "./proposalsPack3";
@@ -178,9 +178,7 @@ ${MODALIDAD_BRIEF[programa]}
 - Español de España, sin inventar datos que no estén en la transcripción. Nunca menciones precios, el IBAN ni enlaces (van fijos en la plantilla, no los tocas).
 
 TRANSCRIPCIÓN (Plaud):
----
-${transcript}
----
+${comoDato(transcript, "transcripcion")}
 
 Responde ÚNICAMENTE con un objeto JSON con EXACTAMENTE estas claves: ${SCHEMA_KEYS.join(", ")}${
     programa === "sba_planes"
@@ -305,9 +303,7 @@ function buildCleanPrompt(transcript: string): string {
 Además, extrae de 5 a 10 puntos clave (temas tratados, dudas/objeciones, decisiones o datos importantes) como lista corta para una lectura rápida antes de entrar al texto completo.
 
 TRANSCRIPCIÓN ORIGINAL:
----
-${transcript}
----
+${comoDato(transcript, "transcripcion")}
 
 Responde ÚNICAMENTE con un objeto JSON con EXACTAMENTE estas claves: ${CLEAN_SCHEMA_KEYS.join(", ")}. "resumenPuntos" es un array de strings cortos. "transcripcionLimpia" es el texto completo limpio y organizado (puede ser largo, sin límite artificial).`;
 }

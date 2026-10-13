@@ -12,12 +12,19 @@
  * NO inventa: el prompt le obliga a preguntar antes de llamar a la herramienta.
  *
  * maxTurns acotado para topar coste/latencia. Registra consumo igual que runText.
+ *
+ * BLINDAJE (13-10-2026): mismas opciones que runText (opcionesBlindadas en
+ * agent.ts: verbatimPrompts, cwd vacío, sin memoria ni conectores) MÁS el MCP
+ * propio «fransua», que strictMcpConfig respeta porque llega en mcpServers. No
+ * se le quitan las herramientas integradas (tools: []) como en runText: con el
+ * SDK 0.3.296 Fransua carga las suyas a través de ToolSearch (visto en el banco
+ * scripts/test-canario-verbatim.ts), y sin ella se quedaría sin herramientas.
  */
 import { query, createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { ensureClaudeAuth } from "../brain/secrets";
 import { logUsage } from "../brain/usage";
-import { suggestModel } from "./agent";
+import { suggestModel, opcionesBlindadas, comoDato } from "./agent";
 import { getLeadContext360 } from "../brain/leadContext";
 import { getBusinessSnapshot } from "../brain/businessSnapshot";
 import { getObjeciones } from "../brain/objeciones";
@@ -727,10 +734,13 @@ const direccionesPostales = tool(
     partes.push(
       enChats.length
         ? `(2) EN LOS CHATS Y SIN REGISTRAR: ${enChats.length} persona(s). Texto literal: revísalo (puede faltar el CP o haber un mensaje de más):\n` +
-            enChats
-              .slice(0, 80)
-              .map((e) => `- ${fmtInstante(e.ts)} · ${e.nombre}${e.telefono ? ` (tel ${e.telefono})` : ""}: «${e.texto}»`)
-              .join("\n") +
+            comoDato(
+              enChats
+                .slice(0, 80)
+                .map((e) => `- ${fmtInstante(e.ts)} · ${e.nombre}${e.telefono ? ` (tel ${e.telefono})` : ""}: «${e.texto}»`)
+                .join("\n"),
+              "mensajes"
+            ) +
             (enChats.length > 80 ? `\n(y ${enChats.length - 80} más: acorta el rango)` : "")
         : "(2) En los chats de esas fechas no hay ninguna otra dirección sin registrar."
     );
@@ -762,7 +772,11 @@ const mensajesWhatsapp = tool(
     } catch {
       return txt("La base de datos de conversaciones no está disponible ahora mismo.");
     }
-    const texto = mensajesDelPeriodo(db, { desde: r.desde, hasta: r.hasta, contiene: args.contiene, dato: args.dato, quien: args.quien, lead: args.lead });
+    // Mensajes LITERALES de los doctores: texto de terceros, va como dato.
+    const texto = comoDato(
+      mensajesDelPeriodo(db, { desde: r.desde, hasta: r.hasta, contiene: args.contiene, dato: args.dato, quien: args.quien, lead: args.lead }),
+      "mensajes"
+    );
     const aviso = avisoWhatsapp();
     return txt(aviso ? `${aviso}\n\n${texto}` : texto);
   }
@@ -1135,6 +1149,7 @@ export async function runAgent(
   const q = query({
     prompt,
     options: {
+      ...opcionesBlindadas(),
       mcpServers: { fransua: fransuaMcpServer },
       allowedTools: [...READ_TOOL_NAMES, ...ARCHIVO_TOOL_NAMES, ...WRITE_TOOL_NAMES],
       // SOLO sus herramientas (21-12-2026). `allowedTools` pre-aprueba pero NO
@@ -1152,7 +1167,6 @@ export async function runAgent(
       // 8 → 14 (17-12-2026): con la lectura general, una respuesta puede ser
       // catálogo → datos → archivo; con 8 se quedaba a medias.
       maxTurns: 14,
-      settingSources: [],
       abortController: parar,
       includePartialMessages: Boolean(opts.avance),
       ...(model ? { model } : {}),

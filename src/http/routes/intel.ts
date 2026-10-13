@@ -13,7 +13,7 @@
 import type { FastifyInstance } from "fastify";
 import { brainConfigured, getSupabase } from "../../brain/supabase";
 import { getDb } from "../../db/db";
-import { runText, runJson, suggestModel } from "../../ai/agent";
+import { runText, runJson, suggestModel, comoDato } from "../../ai/agent";
 import { analyzeChat } from "../../brain/analyzeChat";
 import { getPlanContext } from "../../brain/plan";
 import { getEstrategiaCSA } from "../../brain/estrategia";
@@ -317,9 +317,7 @@ export function registerIntelRoutes(app: FastifyInstance): void {
 ${estrategia}
 
 ${planTexto ? planTexto + "\n" : ""}${ficha360 ? ficha360 + "\n\n" : ""}Conversación de WhatsApp entre Fran (el comercial) y ${chat.display_name || "el lead"} (de más antiguo a más reciente):
----
-${transcript}
----
+${comoDato(transcript, "conversacion")}
 ${resumen ? `Resumen previo del lead: ${resumen}\nTemperatura: ${temperatura ?? "?"}\n` : ""}
 Redacta EL SIGUIENTE mensaje que Fran debería enviarle por WhatsApp para hacer avanzar la relación/venta de forma natural, APLICANDO la estrategia de arriba: si el lead lleva mucho en silencio reactívalo aportando valor + gancho de temporada (nunca un "¿sigues interesado?" a secas); si es un "más adelante", cierra con un próximo paso concreto y una FECHA; si acaba de entrar, sé rápido y directo. Si hay una oferta o hito vigente este mes que encaje, úsalo, pero SIN inventar precios ni condiciones que no estén arriba. Requisitos: español de España, tono cercano y profesional, sin sonar a plantilla, 1-3 frases, listo para copiar y pegar. Responde ÚNICAMENTE con el texto del mensaje (sin comillas, sin explicaciones, sin firma).`;
 
@@ -368,9 +366,7 @@ Devuelve SOLO un objeto JSON con EXACTAMENTE estas claves (usa null si el dato N
 {"cif":null,"razonSocial":null,"nombre":null,"direccion":null,"cp":null,"ciudad":null,"provincia":null,"importe":null,"formaPago":null,"confianza":"alta"}
 Reglas: "cif" = CIF/NIF español del cliente (formato válido); "razonSocial" = nombre fiscal o empresa (si es autónomo, su nombre y apellidos completos); "nombre" = persona de contacto; "direccion"/"cp"/"ciudad"/"provincia" = domicilio fiscal del cliente; "importe" en euros como número con punto decimal (o null); "formaPago" si se menciona (Transferencia/Fraccionado…); "confianza" = "alta"|"media"|"baja" según cuántos datos claros del cliente haya. Toma SIEMPRE los datos del CLIENTE.
 CONVERSACIÓN (de más antigua a más reciente):
----
-${transcript}
----`;
+${comoDato(transcript, "conversacion")}`;
 
     try {
       const fiscal = await runJson<Record<string, unknown>>(prompt, suggestModel);

@@ -13,7 +13,7 @@ import { esEquipo } from "../wa/equipo";
 import { getDb } from "../db/db";
 import { getSupabase, brainConfigured } from "./supabase";
 import { invalidateIntelCache } from "./intelCache";
-import { runJson, bulkModel } from "../ai/agent";
+import { runJson, bulkModel, comoDato } from "../ai/agent";
 import { fetchExistingChatIntel, mergeAiFields } from "./chatIntelMerge";
 import { getEstrategiaCSA } from "./estrategia";
 import { getLeadContext360 } from "./leadContext";
@@ -182,7 +182,7 @@ Criterios de temperatura (intención de INSCRIBIRSE en la formación; en cliente
 Etiquetas útiles (ejemplos): "quiere inscribirse", "pide precio programa", "pide info programa", "duda financiación", "pregunta fechas", "no contesta", "cliente", "soporte alumno", "renovación", "pregunta general". Si categoria es "cliente", incluye SIEMPRE la etiqueta "cliente". No inventes datos ni precios. Sé conciso.
 
 CONVERSACIÓN:
-${transcript}`;
+${comoDato(transcript, "conversacion")}`;
 }
 
 export type AnalyzeResult =

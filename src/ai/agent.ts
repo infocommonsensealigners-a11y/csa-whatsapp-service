@@ -13,6 +13,9 @@
  *
  * BLINDAJE (13-10-2026): toda llamada a query() del servicio pasa por
  * opcionesBlindadas() — ver abajo — y el texto de terceros va con comoDato().
+ * SOLO SUSCRIPCIÓN (13-10-2026): el subproceso no recibe ANTHROPIC_API_KEY
+ * (claudeEnv) y el cortacircuitos de cupo.ts corta si la cuenta pasara a «uso
+ * extra» de pago.
  */
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +24,7 @@ import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { config } from "../config";
 import { ensureClaudeAuth } from "../brain/secrets";
 import { logUsage, logAccountSnapshot } from "../brain/usage";
+import { comprobarCupo, vigilarCupo, ERROR_USO_EXTRA } from "./cupo";
 
 const ACCOUNT_SNAPSHOT_MIN_INTERVAL_MS = 15 * 60_000;
 let lastAccountSnapshotAt = 0;
@@ -46,13 +50,39 @@ let lastAccountSnapshotAt = 0;
 export const CLAUDE_CWD = join(tmpdir(), "csa-whatsapp-claude");
 
 /**
- * Entorno del subproceso: el del servicio entero — incluido
- * CLAUDE_CODE_OAUTH_TOKEN, que ensureClaudeAuth puede haber puesto en
- * process.env justo antes — más los dos apagados de memoria. Se calcula en cada
- * llamada, porque el token puede llegar de Supabase después del arranque.
+ * Entorno del subproceso: el del servicio SIN credenciales de API ni variables
+ * de una sesión de Claude Code que lo hubiera lanzado — la IA solo gasta cupo de
+ * la suscripción (13-10-2026). Fuera ANTHROPIC_* (una ANTHROPIC_API_KEY haría
+ * que el CLI facturase la API antes que la suscripción; ANTHROPIC_BASE_URL lo
+ * desviaría) y CLAUDE* (CLAUDE_CODE_USE_BEDROCK/VERTEX facturarían en otra
+ * nube; CLAUDE_CODE_SIMPLE anula la sesión), salvo CLAUDE_CODE_OAUTH_TOKEN —el
+ * token de la suscripción, que ensureClaudeAuth puede haber puesto en
+ * process.env justo antes— y CLAUDE_CONFIG_DIR. Railway no tiene ninguna de
+ * ellas (comprobado el 13-10-2026). Después, los dos apagados de memoria. Se
+ * calcula en cada llamada, porque el token puede llegar de Supabase más tarde.
  */
-function claudeEnv(): Record<string, string | undefined> {
-  return { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" };
+const KEEP_CLAUDE_VARS = new Set(["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"]);
+function claudeEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined) continue;
+    if (/^ANTHROPIC_/.test(k)) continue;
+    if (/^CLAUDE/.test(k) && !KEEP_CLAUDE_VARS.has(k)) continue;
+    env[k] = v;
+  }
+  env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
+  env.CLAUDE_CODE_DISABLE_CLAUDE_MDS = "1";
+  return env;
+}
+
+/**
+ * Un resultado «success» con is_error es un AVISO del CLI (límite alcanzado,
+ * credencial inválida…), no texto del modelo: se lanza como error para que no
+ * acabe como sugerencia para un lead. Lo usan runText y runAgent.
+ */
+export function avisoDelCli(msg: { subtype?: string; is_error?: boolean; result?: string }): Error | null {
+  if (msg.subtype !== "success" || !msg.is_error) return null;
+  return new Error(`Claude no respondió: ${String(msg.result || "error").slice(0, 300)}`);
 }
 
 /** Opciones de blindaje comunes a TODAS las llamadas a query() del servicio. */
@@ -89,7 +119,9 @@ export async function runText(prompt: string, model?: string): Promise<string> {
   // está en el entorno) ANTES de lanzar el query: el subproceso del SDK hereda
   // process.env al arrancar. Sin credencial, el SDK fallará y el llamante lo
   // gestiona (la nota se guarda igual, aiAvailable:false).
+  comprobarCupo();
   await ensureClaudeAuth();
+  const abortController = new AbortController();
   const q = query({
     prompt,
     options: {
@@ -99,6 +131,7 @@ export async function runText(prompt: string, model?: string): Promise<string> {
       allowedTools: [],
       mcpServers: {},
       maxTurns: 1,
+      abortController,
       ...(model ? { model } : {}),
     },
   });
@@ -118,6 +151,10 @@ export async function runText(prompt: string, model?: string): Promise<string> {
   let resultText = "";
   let assistantText = "";
   for await (const msg of q as AsyncIterable<any>) {
+    if (msg.type === "rate_limit_event" && vigilarCupo(msg.rate_limit_info) === "cortar") {
+      abortController.abort();
+      throw new Error(ERROR_USO_EXTRA);
+    }
     if (msg.type === "assistant") {
       for (const block of msg.message?.content ?? []) {
         if (block.type === "text") assistantText += block.text;
@@ -136,6 +173,8 @@ export async function runText(prompt: string, model?: string): Promise<string> {
           costUsd: typeof msg.total_cost_usd === "number" ? msg.total_cost_usd : 0,
         });
       }
+      const aviso = avisoDelCli(msg);
+      if (aviso) throw aviso;
     }
   }
 

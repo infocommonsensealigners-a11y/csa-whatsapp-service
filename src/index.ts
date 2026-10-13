@@ -50,7 +50,7 @@ async function main(): Promise<void> {
   // los hace fiables (ver src/wa/readState.ts).
   seedHistoricalRead();
 
-  // Credencial de Claude para Fransua: si no hay token/API key en el entorno,
+  // Credencial de Claude para Fransua: si no hay token en el entorno,
   // intenta cargar el token de SUSCRIPCIÓN desde Supabase (gratis, sin coste de
   // API). Así el sidecar de Railway interpreta sin tocar sus variables a mano.
   try {

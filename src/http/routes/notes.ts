@@ -16,8 +16,9 @@
  *  - POST /intel/note          → interpreta una nota, aplica lo seguro, propone lo delicado
  *  - POST /intel/note/confirm  → aplica una propuesta (de momento: recordatorio en Supabase)
  *
- * ⚠️ La interpretación usa el Agent SDK (agent.ts). En local va con la
- * suscripción de Claude Code; en Railway necesita ANTHROPIC_API_KEY. Si no hay
+ * ⚠️ La interpretación usa el Agent SDK (agent.ts) y SOLO la suscripción: en
+ * local, la sesión de Claude Code del PC; en Railway, el token de suscripción
+ * guardado en Supabase (ensureClaudeAuth). Nunca ANTHROPIC_API_KEY. Si no hay
  * cerebro/IA disponible, la nota SE GUARDA igual (sin interpretación).
  */
 import type { FastifyInstance } from "fastify";

@@ -24,7 +24,8 @@ import { query, createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk"
 import { z } from "zod";
 import { ensureClaudeAuth } from "../brain/secrets";
 import { logUsage } from "../brain/usage";
-import { suggestModel, opcionesBlindadas, comoDato } from "./agent";
+import { suggestModel, opcionesBlindadas, comoDato, avisoDelCli } from "./agent";
+import { comprobarCupo, vigilarCupo, ERROR_USO_EXTRA } from "./cupo";
 import { getLeadContext360 } from "../brain/leadContext";
 import { getBusinessSnapshot } from "../brain/businessSnapshot";
 import { getObjeciones } from "../brain/objeciones";
@@ -1128,6 +1129,7 @@ export async function runAgent(
   actor?: string,
   opts: { avance?: (a: AvanceAgente) => void; senal?: AbortSignal; prueba?: boolean } = {},
 ): Promise<AgentRun> {
+  comprobarCupo();
   await ensureClaudeAuth();
   const who = (actor && String(actor).trim()) || "Fran";
   const acciones: AccionPreparada[] = [];
@@ -1177,6 +1179,11 @@ export async function runAgent(
   let assistantText = "";
   const toolsUsed: string[] = [];
   for await (const msg of q as AsyncIterable<any>) {
+    // Uso extra de pago: se corta YA, aunque queden turnos (ver cupo.ts).
+    if (msg.type === "rate_limit_event" && vigilarCupo(msg.rate_limit_info) === "cortar") {
+      parar.abort();
+      throw new Error(ERROR_USO_EXTRA);
+    }
     if (msg.type === "stream_event") {
       const d = msg.event?.type === "content_block_delta" ? msg.event.delta : null;
       if (d?.type === "text_delta" && d.text) opts.avance?.({ tipo: "texto", texto: d.text });
@@ -1200,6 +1207,10 @@ export async function runAgent(
           costUsd: typeof msg.total_cost_usd === "number" ? msg.total_cost_usd : 0,
         });
       }
+      // Solo el aviso del CLI (subtipo success): agotar los turnos sigue
+      // devolviendo lo que Fransua llegó a escribir, como antes.
+      const aviso = avisoDelCli(msg);
+      if (aviso) throw aviso;
     }
   }
   return {

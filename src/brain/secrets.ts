@@ -59,13 +59,17 @@ export async function deleteSecret(key: string): Promise<number> {
 
 /**
  * Asegura que el token de suscripción de Claude esté en el entorno para que el
- * Agent SDK lo use (sin ANTHROPIC_API_KEY = sin coste de API). Perezoso e
- * idempotente. Si ya hay una API key, NO hace nada (la API key tiene prioridad).
+ * Agent SDK lo use. Perezoso e idempotente.
+ * SOLO SUSCRIPCIÓN (13-10-2026, decisión de Miguel Ángel: la IA no gasta
+ * crédito de API). Antes una ANTHROPIC_API_KEY en el entorno contaba como
+ * credencial y tenía prioridad: el token de Supabase ni se cargaba y el CLI
+ * facturaba la API. Ahora se ignora, y claudeEnv() (ai/agent.ts) ni siquiera
+ * se la pasa al subproceso.
  */
 let ensurePromise: Promise<boolean> | null = null;
 export function ensureClaudeAuth(): Promise<boolean> {
-  // Credencial ya en el entorno → listo (la API key, si existe, tiene prioridad).
-  if (process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY) return Promise.resolve(true);
+  // Token de suscripción ya en el entorno → listo.
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) return Promise.resolve(true);
   if (!ensurePromise) {
     ensurePromise = (async () => {
       const tok = await loadSecret("CLAUDE_CODE_OAUTH_TOKEN");

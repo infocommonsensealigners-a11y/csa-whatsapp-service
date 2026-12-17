@@ -55,6 +55,31 @@ let leccionesCache: { texto: string; at: number } | null = null;
 const TTL_MS = 90_000;
 const MAX_LECCIONES = 20;
 
+/**
+ * Lecciones que NEGABAN una capacidad que Fransua ya TIENE. Se quedan en
+ * Supabase (son histórico: no se borra nada), pero no se inyectan, porque una
+ * lección pesa más que la descripción de la herramienta y Fransua volvería a
+ * negarse. Caso que lo origina (17-12-2026): tras decirle a Fran que no podía
+ * leer la pantalla Alumnos, el extractor guardó «No afirmes ni infieras datos de
+ * la pantalla Alumnos… llévalo a esa pantalla». Desde ese día la lee
+ * `alumnos_listado`. Se casa por texto normalizado (sin tildes ni mayúsculas).
+ */
+const LECCIONES_SUPERADAS: RegExp[] = [
+  // alumnos_listado (17-12-2026): la pantalla Alumnos sí se lee, con fin de edición y renovado.
+  /no afirmes ni infieras datos de la pantalla alumnos/,
+  /fin de edicion.{0,40}vive solo en alumnos/,
+  /cruces de datos que el crm no soporta \(p\.ej\. alumno/,
+];
+
+const normLeccion = (s: string): string =>
+  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ");
+
+/** ¿Esta lección niega algo que Fransua ya puede hacer? (ver LECCIONES_SUPERADAS) */
+export function leccionSuperada(leccion: string): boolean {
+  const t = normLeccion(leccion);
+  return LECCIONES_SUPERADAS.some((re) => re.test(t));
+}
+
 /** Bloque de lecciones aprendidas para inyectar en el prompt (cacheado ~90s).
  *  Devuelve "" si no hay lecciones. Dedupe por texto (última gana). */
 export async function getLeccionesTexto(): Promise<string> {
@@ -76,7 +101,7 @@ export async function getLeccionesTexto(): Promise<string> {
     const lineas: string[] = [];
     for (const r of data) {
       const l = String((r.payload as any)?.leccion ?? "").trim();
-      if (!l) continue;
+      if (!l || leccionSuperada(l)) continue;
       const key = l.toLowerCase().replace(/\s+/g, " ");
       if (seen.has(key)) continue;
       seen.add(key);

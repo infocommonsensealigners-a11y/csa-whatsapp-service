@@ -23,6 +23,7 @@ import { getBusinessSnapshot } from "../brain/businessSnapshot";
 import { getObjeciones } from "../brain/objeciones";
 import { getOrigenCampana } from "../brain/origenCampana";
 import { getLeadsFiltrados } from "../brain/leadsFiltro";
+import { getAlumnosListado, textoAlumnosListado } from "../brain/alumnosListado";
 import { getObjecionesClinicas } from "../brain/objecionesClinicas";
 import { getIntelSnapshot } from "../brain/intelCache";
 import { getSupabase, brainConfigured } from "../brain/supabase";
@@ -353,6 +354,35 @@ const leadsFiltrados = tool(
         .filter(Boolean)
         .join("\n"),
     );
+  }
+);
+
+/**
+ * ALUMNOS (17-12-2026) — Fran pidió «los alumnos en activo de SBA y
+ * Certificación; los sin renovar no, salvo a quien se le acabe en diciembre de
+ * 2026 y no renueve» y Fransua contestó que no podía leer la pantalla Alumnos.
+ * Esta la sirve el dashboard con la MISMA lógica que esa pantalla. Solo lectura.
+ */
+const alumnosListado = tool(
+  "alumnos_listado",
+  "Lee la pantalla ALUMNOS del dashboard (hoja EDICIONES) persona a persona, con la MISMA lógica que esa pantalla: edición, producto, fecha de INICIO, FIN de los 10 meses (con extensiones y pausas), días que quedan, si ha RENOVADO y cuántas veces, estado (en curso, en pausa, por empezar, terminado), teléfono y email. Ordenado por fin más próximo, con el ENLACE DEL CSV. Úsala SIEMPRE que pregunten por alumnos, matriculados, ediciones, quién está activo, a quién se le acaba el curso, renovaciones pendientes o hechas, alumnos en pausa, o pidan una lista/CSV/Excel de alumnos. Por defecto da UNA fila por persona (su matrícula vigente) y excluye a quien solo compró la estancia clínica. Para «activos pero además los que acaban en X sin renovar» usa estado='activos' + rescate_desde/rescate_hasta (salen marcados como RESCATE).",
+  {
+    estado: z.string().optional().describe("activos (= en curso + en pausa + por empezar) · en_curso · pausa · por_empezar · terminados · todos (por defecto)"),
+    producto: z.string().optional().describe("producto(s) separados por comas, sin tildes: 'sba', 'certificacion', 'renovacion', 'grupales'. «SBA y Certificación» = 'sba,certificacion,renovacion' (la renovación es del programa)"),
+    edicion: z.string().optional().describe("edición(es): 'CSA XXII', 'CSA 26·12', 'PEI VI'; exacta si existe, si no por trozo"),
+    fin_desde: z.string().optional().describe("fin del curso desde, AAAA-MM-DD, incluido"),
+    fin_hasta: z.string().optional().describe("fin del curso hasta, AAAA-MM-DD, incluido"),
+    renovado: z.string().optional().describe("'si' = ya confirmó la siguiente matrícula (mira todo el historial) · 'no' = todavía no"),
+    por_persona: z.string().optional().describe("'no' para ver TODAS las matrículas (historial de cada persona); por defecto una por persona"),
+    texto: z.string().optional().describe("nombre, email o teléfono de un alumno"),
+    rescate_desde: z.string().optional().describe("EXCEPCIÓN: además, quien termina (o terminó) desde esta fecha AAAA-MM-DD sin renovar"),
+    rescate_hasta: z.string().optional().describe("EXCEPCIÓN: hasta esta fecha AAAA-MM-DD, incluida"),
+  },
+  async (args: Record<string, string | undefined>) => {
+    const r = await getAlumnosListado(args);
+    if (!r) return txt("No he podido consultar la pantalla Alumnos ahora mismo. No me lo invento: vuelve a preguntarme en un momento.");
+    if (!r.ok) return txt("No he podido filtrar los alumnos: " + (r.error || "error") + ".");
+    return txt(textoAlumnosListado(r, args));
   }
 );
 
@@ -843,6 +873,7 @@ const READ_TOOL_NAMES = [
   "mcp__fransua__buscar_leads",
   "mcp__fransua__leads_del_crm",
   "mcp__fransua__leads_filtrados",
+  "mcp__fransua__alumnos_listado",
   "mcp__fransua__conversacion_lead",
   "mcp__fransua__dormidos_reactivables",
   "mcp__fransua__consultar_agenda",
@@ -876,7 +907,7 @@ export async function runAgent(prompt: string, model?: string, actor?: string): 
   const fransuaMcpServer = createSdkMcpServer({
     name: "fransua",
     version: "1.0.0",
-    tools: [fichaLead, fotoNegocio, buscarLeads, leadsDelCrm, leadsFiltrados, conversacionLead, dormidosReactivables, consultarAgenda, objecionesDoctores, objecionesClinicas, campanaDeOrigen, direccionesPostales, mensajesWhatsapp, consultarConocimiento, ...writeTools],
+    tools: [fichaLead, fotoNegocio, buscarLeads, leadsDelCrm, leadsFiltrados, alumnosListado, conversacionLead, dormidosReactivables, consultarAgenda, objecionesDoctores, objecionesClinicas, campanaDeOrigen, direccionesPostales, mensajesWhatsapp, consultarConocimiento, ...writeTools],
   });
 
   const q = query({

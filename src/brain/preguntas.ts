@@ -45,6 +45,17 @@ const RECHAZO = [
   "no puedo sacar",
   "no puedo filtrar",
   "no está desglosad",
+  // 17-12-2026: «No puedo construirte esa lista: no tengo una herramienta que lea
+  // la pantalla Alumnos» se registró como RESUELTA. Desde entonces Fransua tiene
+  // lectura general y fábrica de archivos: una negativa así es un fallo a revisar.
+  "no puedo construir",
+  "no tengo una herramienta",
+  "no tengo herramienta",
+  "no tengo ninguna herramienta",
+  "no puedo generar",
+  "no puedo crear",
+  "no puedo leer",
+  "no cruza con",
 ];
 
 /**

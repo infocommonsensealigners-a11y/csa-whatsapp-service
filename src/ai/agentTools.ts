@@ -24,6 +24,7 @@ import { getObjeciones } from "../brain/objeciones";
 import { getOrigenCampana } from "../brain/origenCampana";
 import { getLeadsFiltrados } from "../brain/leadsFiltro";
 import { getAlumnosListado, textoAlumnosListado } from "../brain/alumnosListado";
+import { getDatos, postArchivo, textoDatos, type ArchivoFabricado } from "../brain/datosDashboard";
 import { getObjecionesClinicas } from "../brain/objecionesClinicas";
 import { getIntelSnapshot } from "../brain/intelCache";
 import { getSupabase, brainConfigured } from "../brain/supabase";
@@ -383,6 +384,36 @@ const alumnosListado = tool(
     if (!r) return txt("No he podido consultar la pantalla Alumnos ahora mismo. No me lo invento: vuelve a preguntarme en un momento.");
     if (!r.ok) return txt("No he podido filtrar los alumnos: " + (r.error || "error") + ".");
     return txt(textoAlumnosListado(r, args));
+  }
+);
+
+/**
+ * LECTURA GENERAL (17-12-2026). «Todo lo que te pida ha de dar solución»
+ * (Miguel Ángel): con esta Fransua lee CUALQUIER pestaña de las hojas del
+ * dashboard o cualquier vista ya calculada, sin necesitar una herramienta por
+ * pregunta. Solo lectura (GET /api/fransua/datos).
+ */
+const consultarDatos = tool(
+  "consultar_datos",
+  "LECTURA GENERAL de TODOS los datos del dashboard, de solo lectura. Úsala cuando ninguna herramienta específica cubra la pregunta — antes de decir que no tienes un dato. Sin parámetros devuelve el CATÁLOGO: los libros de Google (crm: CSA, EDICIONES, MANYCHAT…; facturacion: facturas por año) con sus pestañas, y las VISTAS que ya calcula el dashboard (alumnos, leads, negocio, objetivos, metas, facturas, pedidos_sin_factura, pagos, sequra, gastos, talleres, campanas, catalogo, propuestas, llamadas, estancias, certificaciones, publicidad, funnel…). Con libro+hoja lee esa pestaña como tabla; con vista lee lo calculado (si no es una lista te da su FORMA; pide ruta=<lista> para tenerla como tabla). En tablas: filtro, columnas, orden, limite. Para un listado completo en archivo, pasa los mismos parámetros como `fuente` a generar_archivo.",
+  {
+    vista: z.string().optional().describe("clave de una vista calculada (ver catálogo): 'alumnos', 'objetivos', 'facturas', 'campanas'…"),
+    libro: z.string().optional().describe("'crm' (por defecto) o 'facturacion'"),
+    hoja: z.string().optional().describe("pestaña del libro: 'CSA', 'EDICIONES', 'MANYCHAT SBA', '2026'…"),
+    rango: z.string().optional().describe("rango dentro de la pestaña, 'A1:H200' (opcional)"),
+    cabecera: z.string().optional().describe("fila de la cabecera si la detección falla"),
+    ruta: z.string().optional().describe("en una vista: ruta a la parte que quieres, 'alumnos', 'stats.porMes'…"),
+    filtro: z.string().optional().describe("condiciones separadas por ';': 'Estado~propuesta; Producto=SBA; Total>=1000; Fecha>=2026-12-01; Email:vacio'"),
+    columnas: z.string().optional().describe("columnas a devolver, separadas por comas"),
+    orden: z.string().optional().describe("columna para ordenar; '-columna' = descendente"),
+    limite: z.string().optional().describe("máximo de filas (por defecto 200, máx. 5000)"),
+    desde: z.string().optional().describe("filas a saltar (paginar)"),
+    params: z.string().optional().describe("parámetros propios de la vista, 'estado=activos&producto=sba' o 'desde=2026-12-01&hasta=2026-12-31'"),
+  },
+  async (args: Record<string, string | undefined>) => {
+    const r = await getDatos(args);
+    if (!r) return txt("No he podido consultar los datos del dashboard ahora mismo (sin conexión con el dashboard). No me lo invento: vuelve a preguntarme en un momento.");
+    return txt(textoDatos(r));
   }
 );
 
@@ -867,6 +898,80 @@ function buildWriteTools(actor: string) {
   return [crearEvento, crearRecordatorio, crearAviso, aprender];
 }
 
+/**
+ * FÁBRICA DE ARCHIVOS (17-12-2026): «si te pide un .csv como si te pide una
+ * imagen, le das lo que te pida» (Miguel Ángel). Fransua compone y el dashboard
+ * fabrica (POST /api/fransua/archivo): CSV, Excel, gráfico SVG/PNG, documento
+ * HTML (imprimible a PDF), Markdown, texto o JSON. Se crea por conversación para
+ * apuntar lo fabricado en `archivos`: la respuesta los devuelve al dashboard
+ * como HECHO, y los botones de descarga no dependen de que el modelo se acuerde
+ * del trailer. No escribe en el CRM ni envía nada.
+ */
+const celdaZ = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const tablaZ = z.object({
+  columnas: z.array(z.string()).describe("nombres de las columnas"),
+  filas: z.array(z.array(celdaZ)).describe("filas, cada una con un valor por columna"),
+});
+const fuenteZ = z
+  .object({
+    vista: z.string().optional(),
+    libro: z.string().optional(),
+    hoja: z.string().optional(),
+    rango: z.string().optional(),
+    ruta: z.string().optional(),
+    filtro: z.string().optional(),
+    columnas: z.string().optional(),
+    orden: z.string().optional(),
+    limite: z.string().optional(),
+    params: z.string().optional(),
+  })
+  .describe("los mismos parámetros de consultar_datos: el dashboard lee TODAS las filas (hasta 5000) sin pasarlas por ti");
+
+function buildArchivoTools(archivos: ArchivoFabricado[]) {
+  const generarArchivo = tool(
+    "generar_archivo",
+    "FABRICA un archivo para que Fran lo descargue desde el chat: csv, xlsx (Excel, varias pestañas con `hojas`), png o svg (gráfico de barras, barras_h, lineas o tarta), html (documento o informe con texto en markdown + gráfico + tabla; se imprime a PDF desde el navegador), md, txt o json. Los datos: `tabla` que compones tú, o `fuente` (parámetros de consultar_datos; para listados largos usa SIEMPRE fuente, no copies filas). El gráfico: `etiquetas`+`series`, o `x`+`y` con columnas de la tabla. Devuelve el enlace; el botón de descarga le aparece a Fran solo. Úsala SIEMPRE que pidan un CSV, Excel, listado para descargar, gráfico, imagen, informe, documento o resumen para guardar/imprimir.",
+    {
+      formato: z.enum(["csv", "xlsx", "png", "svg", "html", "md", "txt", "json"]),
+      titulo: z.string().describe("título del archivo (también su nombre)"),
+      texto: z.string().optional().describe("cuerpo del documento en markdown (html/md/txt)"),
+      tabla: tablaZ.optional(),
+      fuente: fuenteZ.optional(),
+      hojas: z
+        .array(z.object({ nombre: z.string(), tabla: tablaZ.optional(), fuente: fuenteZ.optional() }))
+        .optional()
+        .describe("solo xlsx: varias pestañas"),
+      grafico: z
+        .object({
+          tipo: z.enum(["barras", "barras_h", "lineas", "tarta"]),
+          titulo: z.string().optional(),
+          unidad: z.string().optional().describe("unidad del eje: '€', 'leads'…"),
+          etiquetas: z.array(z.string()).optional(),
+          series: z.array(z.object({ nombre: z.string(), valores: z.array(z.number()) })).optional(),
+          x: z.string().optional().describe("columna de la tabla para las etiquetas"),
+          y: z.array(z.string()).optional().describe("columna(s) numéricas de la tabla"),
+        })
+        .optional(),
+    },
+    async (args: Record<string, unknown>) => {
+      const r = await postArchivo(args);
+      if (!r) return txt("No he podido fabricar el archivo ahora mismo (sin conexión con el dashboard). Dilo tal cual y ofrece reintentarlo.");
+      if (!r.ok) return txt(`No he podido fabricar el archivo: ${r.error}. Corrige lo que dice y vuelve a llamar a generar_archivo.`);
+      archivos.push(r);
+      return txt(
+        [
+          `HECHO: ${r.nombre} (${r.formato.toUpperCase()}, ${(r.bytes / 1024).toFixed(0)} KB${r.filas != null ? `, ${r.filas} filas` : ""}).`,
+          r.aviso ? `Aviso: ${r.aviso}.` : "",
+          `Enlace (con la sesión de Fran): ${r.url}. El botón de descarga le aparece debajo de tu respuesta; no hace falta que pegues el enlace.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+    }
+  );
+  return [generarArchivo];
+}
+
 const READ_TOOL_NAMES = [
   "mcp__fransua__ficha_lead",
   "mcp__fransua__foto_negocio",
@@ -874,6 +979,7 @@ const READ_TOOL_NAMES = [
   "mcp__fransua__leads_del_crm",
   "mcp__fransua__leads_filtrados",
   "mcp__fransua__alumnos_listado",
+  "mcp__fransua__consultar_datos",
   "mcp__fransua__conversacion_lead",
   "mcp__fransua__dormidos_reactivables",
   "mcp__fransua__consultar_agenda",
@@ -884,6 +990,8 @@ const READ_TOOL_NAMES = [
   "mcp__fransua__mensajes_whatsapp",
   "mcp__fransua__consultar_conocimiento",
 ];
+/** Fabrica un archivo en la carpeta de Fransua del dashboard: no toca el CRM ni envía nada. */
+const ARCHIVO_TOOL_NAMES = ["mcp__fransua__generar_archivo"];
 const WRITE_TOOL_NAMES = [
   "mcp__fransua__crear_evento_agenda",
   "mcp__fransua__crear_recordatorio",
@@ -894,6 +1002,8 @@ const WRITE_TOOL_NAMES = [
 export interface AgentRun {
   text: string;
   toolsUsed: string[];
+  /** Archivos fabricados en esta respuesta (enlaces de descarga). */
+  archivos: { titulo: string; url: string; formato: string }[];
 }
 
 /**
@@ -904,18 +1014,22 @@ export async function runAgent(prompt: string, model?: string, actor?: string): 
   await ensureClaudeAuth();
   const who = (actor && String(actor).trim()) || "Fran";
   const writeTools = buildWriteTools(who);
+  const archivos: ArchivoFabricado[] = [];
+  const archivoTools = buildArchivoTools(archivos);
   const fransuaMcpServer = createSdkMcpServer({
     name: "fransua",
     version: "1.0.0",
-    tools: [fichaLead, fotoNegocio, buscarLeads, leadsDelCrm, leadsFiltrados, alumnosListado, conversacionLead, dormidosReactivables, consultarAgenda, objecionesDoctores, objecionesClinicas, campanaDeOrigen, direccionesPostales, mensajesWhatsapp, consultarConocimiento, ...writeTools],
+    tools: [fichaLead, fotoNegocio, buscarLeads, leadsDelCrm, leadsFiltrados, alumnosListado, consultarDatos, conversacionLead, dormidosReactivables, consultarAgenda, objecionesDoctores, objecionesClinicas, campanaDeOrigen, direccionesPostales, mensajesWhatsapp, consultarConocimiento, ...writeTools, ...archivoTools],
   });
 
   const q = query({
     prompt,
     options: {
       mcpServers: { fransua: fransuaMcpServer },
-      allowedTools: [...READ_TOOL_NAMES, ...WRITE_TOOL_NAMES],
-      maxTurns: 8,
+      allowedTools: [...READ_TOOL_NAMES, ...ARCHIVO_TOOL_NAMES, ...WRITE_TOOL_NAMES],
+      // 8 → 14 (17-12-2026): con la lectura general, una respuesta puede ser
+      // catálogo → datos → archivo; con 8 se quedaba a medias.
+      maxTurns: 14,
       settingSources: [],
       ...(model ? { model } : {}),
     },
@@ -946,7 +1060,11 @@ export async function runAgent(prompt: string, model?: string, actor?: string): 
       }
     }
   }
-  return { text: (resultText || assistantText).trim(), toolsUsed };
+  return {
+    text: (resultText || assistantText).trim(),
+    toolsUsed,
+    archivos: archivos.map((a) => ({ titulo: a.nombre, url: a.url, formato: a.formato })),
+  };
 }
 
 export const agentModel = suggestModel;

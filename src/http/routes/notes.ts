@@ -677,6 +677,23 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       "- dormidos_reactivables(anio?, dias_min?): leads DORMIDOS (≥30d sin hablar) reactivables según su conversación (temperatura caliente/templado, sin clientes). `anio` filtra por el año de la ÚLTIMA conversación (dormido desde ese año). Úsala para «¿qué dormidos de 2025 son reactivables?».",
       "Con quien YA es cliente/alumno: nunca lenguaje de venta; atención/renovación.",
       "",
+      "LECTURA GENERAL Y ARCHIVOS (17-12-2026) — tienes acceso a TODOS los datos del dashboard y puedes FABRICAR archivos:",
+      "- consultar_datos(vista?|libro?+hoja?, ruta?, filtro?, columnas?, orden?, limite?, params?): lee CUALQUIER pestaña de las hojas",
+      "  (CRM: CSA, EDICIONES, MANYCHAT…; FACTURACION por año) o CUALQUIER vista que ya calcula el dashboard (alumnos, leads, negocio,",
+      "  objetivos, metas, facturas, pedidos_sin_factura, pagos, sequra, gastos, talleres, campanas, catalogo, propuestas, llamadas,",
+      "  estancias, certificaciones, publicidad, funnel…). Sin parámetros te da el CATÁLOGO: llámala así si no sabes dónde está un dato.",
+      "- generar_archivo(formato, titulo, tabla?|fuente?, hojas?, grafico?, texto?): fabrica CSV, Excel (xlsx), gráfico (png/svg: barras,",
+      "  barras_h, lineas, tarta), documento/informe (html imprimible a PDF, md, txt) o json. Para listados largos pasa `fuente` con los",
+      "  mismos parámetros de consultar_datos (lee TODAS las filas sin pasar por ti); para lo que compones tú (resúmenes, cruces), `tabla`.",
+      "  El botón de descarga le aparece a Fran solo debajo de tu respuesta. Si te piden un CSV/Excel/gráfico/imagen/informe/documento,",
+      "  FABRÍCALO con esta herramienta — nunca contestes que no puedes generar archivos ni le pidas a Fran que lo monte a mano.",
+      "⛔ REGLA DE ORO: NUNCA respondas «no tengo herramienta», «no puedo» ni «esa pantalla no cruza con…». Si no hay una herramienta",
+      "  específica, usa consultar_datos (empieza por el catálogo) y razona con los datos como lo haría Claude; si hace falta, cruza tú",
+      "  varias fuentes (por teléfono o email) y entrega el resultado, en archivo si es largo. Solo si un dato NO EXISTE en ningún sitio,",
+      "  di exactamente cuál falta y de dónde se sacaría, y da la mejor aproximación con lo que sí hay.",
+      "  Lo único que NO haces: escribir en el CRM o en la hoja fuera de las herramientas de acción que ya tienes, y ENVIAR WhatsApp o",
+      "  correos (eso lo hace siempre una persona). Para eso, prepara el texto o la lista y díselo.",
+      "",
       "RIGOR (IMPORTANTE): NO afirmes cruces de datos (que un lead está en tal lista, que dijo tal cosa, que",
       "encaja en tal estado) por intuición. VERIFÍCALO antes con las herramientas; si no puedes verificarlo,",
       "dilo con franqueza en vez de darlo por bueno. Más vale «déjame comprobarlo» que un dato inventado.",
@@ -804,7 +821,10 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       // quedó SIN RESOLVER, para revisarla y enseñarle la respuesta (ver
       // brain/preguntas.ts + GET/POST /intel/preguntas).
       void logPregunta({ pregunta: question, respuesta: r.text, toolsUsed: r.toolsUsed?.length ?? 0, actor: actorFrom(req) });
-      return { ok: true, answer: r.text, toolsUsed: r.toolsUsed };
+      // `archivos`: lo que generar_archivo fabricó DE VERDAD en esta respuesta
+      // (17-12-2026). El dashboard pinta un botón por cada uno aunque el modelo
+      // no escriba el trailer [[INFORME]].
+      return { ok: true, answer: r.text, toolsUsed: r.toolsUsed, archivos: r.archivos };
     } catch (e) {
       return reply.status(502).send({ ok: false, error: "IA no disponible", message: (e as Error).message });
     }

@@ -1,0 +1,148 @@
+/**
+ * LECTURA GENERAL y FÁBRICA DE ARCHIVOS de Fransua (17-12-2026).
+ *
+ * Miguel Ángel: «todo lo que te pida, absolutamente todo, ha de dar solución
+ * como si fueras Claude… si te pide un .csv como si te pide una imagen». Con
+ * esto Fransua deja de depender de una herramienta por pregunta:
+ *  - `consultar_datos` lee cualquier pestaña de las hojas del dashboard o
+ *    cualquier vista que el dashboard ya calcula (GET /api/fransua/datos).
+ *  - `generar_archivo` fabrica CSV, Excel, gráficos (SVG/PNG) y documentos
+ *    (POST /api/fransua/archivo) y devuelve el enlace de descarga.
+ * Todo con el token interno; aquí no se calcula nada. Ninguna de las dos
+ * escribe en el CRM ni envía nada a nadie.
+ */
+
+import { config } from "../config";
+
+export interface DatosParams {
+  vista?: string;
+  libro?: string;
+  hoja?: string;
+  rango?: string;
+  cabecera?: string;
+  ruta?: string;
+  filtro?: string;
+  columnas?: string;
+  orden?: string;
+  limite?: string;
+  desde?: string;
+  params?: string;
+}
+
+type Registro = Record<string, unknown>;
+
+export type DatosRespuesta =
+  | { ok: false; error: string }
+  | {
+      ok: true;
+      tipo: "catalogo";
+      libros: { clave: string; descripcion: string; pestanas: { titulo: string; filas: number; columnas: number }[] }[];
+      vistas: { clave: string; descripcion: string; params?: string }[];
+      uso: string;
+    }
+  | { ok: true; tipo: "tabla"; fuente: string; total: number; devueltas: number; columnas: string[]; filas: Registro[]; recortado: boolean; filaCabecera?: number }
+  | { ok: true; tipo: "json"; fuente: string; forma: string[]; json: string; recortado: boolean };
+
+const token = () => process.env.FRANSUA_INTERNAL_TOKEN;
+
+export async function getDatos(p: DatosParams): Promise<DatosRespuesta | null> {
+  const t = token();
+  if (!t) return null;
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(p)) if (v != null && String(v).trim()) qs.set(k, String(v).trim());
+  try {
+    const res = await fetch(`${config.dashboardUrl}/api/fransua/datos?${qs.toString()}`, {
+      headers: { "x-fransua-token": t },
+      signal: AbortSignal.timeout(45_000),
+    });
+    const j = (await res.json()) as DatosRespuesta;
+    return j && typeof j.ok === "boolean" ? j : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface ArchivoFabricado {
+  id: string;
+  url: string;
+  nombre: string;
+  formato: string;
+  bytes: number;
+  filas?: number;
+  aviso?: string;
+}
+
+export async function postArchivo(encargo: Record<string, unknown>): Promise<({ ok: true } & ArchivoFabricado) | { ok: false; error: string } | null> {
+  const t = token();
+  if (!t) return null;
+  try {
+    const res = await fetch(`${config.dashboardUrl}/api/fransua/archivo`, {
+      method: "POST",
+      headers: { "x-fransua-token": t, "Content-Type": "application/json" },
+      body: JSON.stringify(encargo),
+      signal: AbortSignal.timeout(60_000),
+    });
+    const j = (await res.json()) as ({ ok: true } & ArchivoFabricado) | { ok: false; error: string };
+    return j && typeof j.ok === "boolean" ? j : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Cuánto texto de datos se le pasa al modelo por llamada. */
+export const MAX_CHARS_DATOS = 24_000;
+
+const celda = (v: unknown): string => {
+  const s = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+  return s.replace(/[\t\r\n]+/g, " ").slice(0, 300);
+};
+
+/** El texto que recibe Fransua de `consultar_datos`. PURO (lo prueba scripts/test-fransua-general.ts). */
+export function textoDatos(r: DatosRespuesta): string {
+  if (!r.ok) return `No he podido leerlo: ${r.error}`;
+  if (r.tipo === "catalogo") {
+    return [
+      "CATÁLOGO DE DATOS DEL DASHBOARD (todo de solo lectura):",
+      "",
+      "LIBROS de Google (libro + hoja → la pestaña como tabla):",
+      ...r.libros.map((l) => `- libro=${l.clave}: ${l.descripcion}\n  Pestañas: ${l.pestanas.map((p) => `${p.titulo} (${p.filas} filas)`).join(" · ") || "—"}`),
+      "",
+      "VISTAS que ya calcula el dashboard (vista=<clave>; los parámetros propios van en params='a=1&b=2'):",
+      ...r.vistas.map((v) => `- ${v.clave}: ${v.descripcion}${v.params ? ` [params: ${v.params}]` : ""}`),
+      "",
+      `CÓMO: ${r.uso}`,
+    ].join("\n");
+  }
+  if (r.tipo === "json") {
+    return [
+      `${r.fuente} — no es una lista; esta es su FORMA (pide ruta=<lista> para tenerla como tabla):`,
+      ...r.forma.slice(0, 80),
+      "",
+      `Contenido${r.recortado ? " (recortado; usa ruta para ir a la parte que necesitas)" : ""}:`,
+      r.json,
+    ].join("\n");
+  }
+  const cab = r.columnas.join("\t");
+  const lineas: string[] = [];
+  let usados = cab.length;
+  let mostradas = 0;
+  for (const f of r.filas) {
+    const l = r.columnas.map((c) => celda(f[c])).join("\t") + ("_fila" in f && !r.columnas.includes("_fila") ? `\t(fila ${f._fila})` : "");
+    if (usados + l.length > MAX_CHARS_DATOS) break;
+    lineas.push(l);
+    usados += l.length + 1;
+    mostradas++;
+  }
+  const faltan = r.total - mostradas;
+  return [
+    `${r.fuente}: ${r.total} fila(s) cumplen${r.filaCabecera ? ` (cabecera en la fila ${r.filaCabecera})` : ""}. Muestro ${mostradas}.`,
+    faltan > 0
+      ? `⚠️ Faltan ${faltan}: para el listado COMPLETO no copies filas a mano — usa generar_archivo con fuente={…los mismos parámetros…}, que lee TODAS; o afina con filtro/columnas, o pagina con desde (filas que saltar).`
+      : "",
+    "Columnas separadas por tabulador:",
+    cab,
+    ...lineas,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}

@@ -30,6 +30,8 @@ export async function runText(prompt: string, model?: string): Promise<string> {
     prompt,
     options: {
       allowedTools: [],
+      // Sin herramientas integradas: `allowedTools: []` no las quita (21-12-2026).
+      tools: [],
       maxTurns: 1,
       settingSources: [],
       ...(model ? { model } : {}),

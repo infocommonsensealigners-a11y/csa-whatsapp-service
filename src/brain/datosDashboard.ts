@@ -30,6 +30,7 @@ export interface DatosParams {
   orden?: string;
   limite?: string;
   desde?: string;
+  agrupar?: string;
   params?: string;
 }
 
@@ -45,7 +46,20 @@ export type DatosRespuesta =
       rutas?: { ruta: string; pantalla: string; descripcion: string }[];
       uso: string;
     }
-  | { ok: true; tipo: "tabla"; fuente: string; total: number; devueltas: number; columnas: string[]; filas: Registro[]; recortado: boolean; filaCabecera?: number }
+  | {
+      ok: true;
+      tipo: "tabla";
+      fuente: string;
+      total: number;
+      devueltas: number;
+      columnas: string[];
+      filas: Registro[];
+      recortado: boolean;
+      filaCabecera?: number;
+      sumas?: Record<string, { suma: number; n: number; min: number; max: number }>;
+      grupos?: { grupo: string; filas: number; sumas: Record<string, number> }[];
+      agrupadoPor?: string;
+    }
   | { ok: true; tipo: "json"; fuente: string; forma: string[]; json: string; recortado: boolean };
 
 const token = () => process.env.FRANSUA_INTERNAL_TOKEN;
@@ -161,8 +175,18 @@ export function textoDatos(r: DatosRespuesta): string {
     mostradas++;
   }
   const faltan = r.total - mostradas;
+  const num = (x: number) => x.toLocaleString("es-ES", { maximumFractionDigits: 2 });
+  const sumas = r.sumas && Object.keys(r.sumas).length
+    ? `SUMAS de las ${r.total} filas que cumplen (calculadas por el dashboard; úsalas tal cual, no sumes a mano): ` +
+      Object.entries(r.sumas).map(([c, v]) => `${c} = ${num(v.suma)} (${v.n} valores, mín. ${num(v.min)}, máx. ${num(v.max)})`).join(" · ")
+    : "";
+  const grupos = r.grupos?.length
+    ? [`AGRUPADO por ${r.agrupadoPor} (${r.grupos.length} grupos; filas y sumas de cada grupo):`, ...r.grupos.slice(0, 120).map((g) => `- ${g.grupo}: ${g.filas} fila(s)${Object.keys(g.sumas).length ? " · " + Object.entries(g.sumas).map(([c, v]) => `${c} ${num(v)}`).join(" · ") : ""}`)].join("\n")
+    : "";
   return [
     `${r.fuente}: ${r.total} fila(s) cumplen${r.filaCabecera ? ` (cabecera en la fila ${r.filaCabecera})` : ""}. Muestro ${mostradas}.`,
+    sumas,
+    grupos,
     faltan > 0
       ? `⚠️ Faltan ${faltan}: para el listado COMPLETO no copies filas a mano — usa generar_archivo con fuente={…los mismos parámetros…}, que lee TODAS; o afina con filtro/columnas, o pagina con desde (filas que saltar).`
       : "",

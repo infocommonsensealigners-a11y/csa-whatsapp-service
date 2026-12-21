@@ -25,6 +25,7 @@ import { getOrigenCampana } from "../brain/origenCampana";
 import { getLeadsFiltrados } from "../brain/leadsFiltro";
 import { getAlumnosListado, textoAlumnosListado } from "../brain/alumnosListado";
 import { getDatos, postArchivo, textoDatos, type ArchivoFabricado } from "../brain/datosDashboard";
+import { listPreguntas } from "../brain/preguntas";
 import { getObjecionesClinicas } from "../brain/objecionesClinicas";
 import { getIntelSnapshot } from "../brain/intelCache";
 import { getSupabase, brainConfigured } from "../brain/supabase";
@@ -50,7 +51,16 @@ import {
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
-const txt = (text: string) => ({ content: [{ type: "text" as const, text }] });
+/** Tope de 45.000 caracteres: por encima de 50.000 el SDK guarda la salida en un fichero y pide `Read`, que Fransua no tiene. */
+const TOPE_SALIDA = 45_000;
+const txt = (text: string) => ({
+  content: [{
+    type: "text" as const,
+    text: text.length > TOPE_SALIDA
+      ? `${text.slice(0, TOPE_SALIDA)}\n…[recortado: ${text.length - TOPE_SALIDA} caracteres más. Afina con filtro/columnas/limite o agrupar, o pide el archivo con generar_archivo, que lleva TODAS las filas.]`
+      : text,
+  }],
+});
 const canonPhone = (p?: string) => (p ? String(p).replace(/\D/g, "").slice(-9) : "");
 
 /** Fecha legible en zona Europe/Madrid para las confirmaciones. */
@@ -396,7 +406,7 @@ const alumnosListado = tool(
 function buildConsultarDatos(actor: string) {
   return tool(
   "consultar_datos",
-  "LECTURA GENERAL de TODO el dashboard, de solo lectura — es tu BÓVEDA: cualquier pantalla y cualquier pestaña. Úsala cuando ninguna herramienta específica cubra la pregunta, y SIEMPRE antes de decir que no tienes un dato. Sin parámetros devuelve el CATÁLOGO: los libros de Google (crm: CSA, EDICIONES, MANYCHAT…; facturacion: facturas por año) con sus pestañas, las VISTAS curadas (alumnos, leads, negocio, objetivos, facturas, pedidos_sin_factura, sequra, gastos, campanas, catalogo, propuestas, llamadas, estancias, certificaciones, publicidad, funnel…) y las RUTAS: más de cien pantallas del dashboard que se leen con api=<ruta> (estrategias = Planificación › Estrategias, sequra/disbursements = liquidaciones de seQura, fransua/pantalla-principal = cifras de la pantalla principal y la cadena Hammer de emails, email-marketing/*, consumo/*, reportes, casos/alumnos, talleres, tripwire, superagente, agenda/*, estancias/*, conectores/*, renovacion/triage…). Con libro+hoja lee esa pestaña como tabla; con vista o api lee lo calculado (si no es una lista te da su FORMA; pide ruta=<lista> para tenerla como tabla). En tablas: filtro, columnas, orden, limite. Para un listado completo en archivo, pasa los mismos parámetros como `fuente` a generar_archivo.",
+  "LECTURA GENERAL de TODO el dashboard, de solo lectura — es tu BÓVEDA: cualquier pantalla y cualquier pestaña. Úsala cuando ninguna herramienta específica cubra la pregunta, y SIEMPRE antes de decir que no tienes un dato. Sin parámetros devuelve el CATÁLOGO: los libros de Google (crm: CSA, EDICIONES, MANYCHAT…; facturacion: facturas por año) con sus pestañas, las VISTAS curadas (alumnos, leads, negocio, objetivos, facturas, pedidos_sin_factura, sequra, gastos, campanas, catalogo, propuestas, llamadas, estancias, certificaciones, publicidad, funnel…) y las RUTAS: más de cien pantallas del dashboard que se leen con api=<ruta> (estrategias = Planificación › Estrategias, sequra/disbursements = liquidaciones de seQura, fransua/pantalla-principal = cifras de la pantalla principal y la cadena Hammer de emails, email-marketing/*, consumo/*, reportes, casos/alumnos, talleres, tripwire, superagente, agenda/*, estancias/*, conectores/*, renovacion/triage…). Con libro+hoja lee esa pestaña como tabla; con vista o api lee lo calculado (si no es una lista te da su FORMA; pide ruta=<lista> para tenerla como tabla). En tablas: filtro, columnas, orden, limite y agrupar ('fecha:mes', 'origen'…); cada tabla trae las SUMAS de sus columnas numéricas sobre TODAS las filas que cumplen: da esas cifras, NUNCA sumes tú filas a mano. Para un listado completo en archivo, pasa los mismos parámetros como `fuente` a generar_archivo.",
   {
     vista: z.string().optional().describe("clave de una vista curada (ver catálogo): 'alumnos', 'objetivos', 'facturas', 'campanas'…"),
     api: z.string().optional().describe("CUALQUIER pantalla del dashboard por su ruta (ver RUTAS del catálogo): 'estrategias', 'sequra/disbursements', 'fransua/pantalla-principal', 'conectores/propuestas/<id>'…"),
@@ -410,6 +420,7 @@ function buildConsultarDatos(actor: string) {
     orden: z.string().optional().describe("columna para ordenar; '-columna' = descendente"),
     limite: z.string().optional().describe("máximo de filas (por defecto 200, máx. 5000)"),
     desde: z.string().optional().describe("filas a saltar (paginar)"),
+    agrupar: z.string().optional().describe("agrupa y cuenta: 'origen', 'estado', 'producto' o por fecha 'fecha:mes' / 'fecha:anio' / 'fecha:dia' (filas y sumas por grupo)"),
     params: z.string().optional().describe("parámetros propios de la vista o pantalla, 'estado=activos&producto=sba' o 'desde=2026-12-01&hasta=2026-12-31'"),
   },
   async (args: Record<string, string | undefined>) => {
@@ -419,6 +430,32 @@ function buildConsultarDatos(actor: string) {
   }
   );
 }
+
+/**
+ * BANCO DE PREGUNTAS (21-12-2026): «¿qué preguntas no supiste responder?» se
+ * contestaba «no tengo memoria de conversaciones anteriores» con el banco lleno
+ * en Supabase. Solo lectura de fransua_log kind='pregunta'.
+ */
+const preguntasSinResolver = tool(
+  "preguntas_sin_resolver",
+  "El BANCO DE PREGUNTAS que te han hecho en el chat (Supabase, desde jul-2026): las más recientes, cuántas veces se repitieron y si quedaron SIN RESOLVER (respuesta con negativa). Úsala para «¿qué no supiste responder?», «¿qué te han preguntado últimamente?» o para no repetir un fallo.",
+  {
+    solo_sin_resolver: z.boolean().optional().describe("true (por defecto) = solo las que no resolviste"),
+    limite: z.number().optional().describe("cuántas (por defecto 20, máx. 100)"),
+  },
+  async (args: { solo_sin_resolver?: boolean; limite?: number }) => {
+    if (!brainConfigured()) return txt("El banco de preguntas no está disponible ahora mismo.");
+    const solo = args.solo_sin_resolver !== false;
+    const items = await listPreguntas({ limit: Math.min(Math.max(Number(args.limite) || 20, 1), 100), soloSinResolver: solo });
+    if (!items.length) return txt(solo ? "No hay preguntas marcadas como sin resolver." : "El banco está vacío.");
+    return txt(
+      [
+        `${items.length} pregunta(s)${solo ? " SIN RESOLVER" : ""}, de la más reciente a la más antigua:`,
+        ...items.map((p) => `- ${p.at.slice(0, 10)} · ${p.actor} · ${p.veces > 1 ? `×${p.veces} · ` : ""}${p.resuelta ? "resuelta" : "SIN RESOLVER"}: «${p.pregunta.slice(0, 200)}» → ${p.respuesta.replace(/\s+/g, " ").slice(0, 220)}`),
+      ].join("\n"),
+    );
+  }
+);
 
 const dormidosReactivables = tool(
   "dormidos_reactivables",
@@ -927,6 +964,7 @@ const fuenteZ = z
     columnas: z.string().optional(),
     orden: z.string().optional(),
     limite: z.string().optional(),
+    agrupar: z.string().optional(),
     params: z.string().optional(),
   })
   .describe("los mismos parámetros de consultar_datos: el dashboard lee TODAS las filas (hasta 5000) sin pasarlas por ti");
@@ -1001,6 +1039,7 @@ const READ_TOOL_NAMES = [
   "mcp__fransua__direcciones_postales",
   "mcp__fransua__mensajes_whatsapp",
   "mcp__fransua__consultar_conocimiento",
+  "mcp__fransua__preguntas_sin_resolver",
 ];
 /** Fabrica un archivo en la carpeta de Fransua del dashboard: no toca el CRM ni envía nada. */
 const ARCHIVO_TOOL_NAMES = ["mcp__fransua__generar_archivo"];
@@ -1032,7 +1071,9 @@ export async function runAgent(prompt: string, model?: string, actor?: string): 
   const fransuaMcpServer = createSdkMcpServer({
     name: "fransua",
     version: "1.0.0",
-    tools: [fichaLead, fotoNegocio, buscarLeads, leadsDelCrm, leadsFiltrados, alumnosListado, consultarDatos, conversacionLead, dormidosReactivables, consultarAgenda, objecionesDoctores, objecionesClinicas, campanaDeOrigen, direccionesPostales, mensajesWhatsapp, consultarConocimiento, ...writeTools, ...archivoTools],
+    // Siempre en el prompt: sin «tool search» ni ToolSearch (un turno menos por respuesta).
+    alwaysLoad: true,
+    tools: [fichaLead, fotoNegocio, buscarLeads, leadsDelCrm, leadsFiltrados, alumnosListado, consultarDatos, conversacionLead, dormidosReactivables, consultarAgenda, objecionesDoctores, objecionesClinicas, campanaDeOrigen, direccionesPostales, mensajesWhatsapp, consultarConocimiento, preguntasSinResolver, ...writeTools, ...archivoTools],
   });
 
   const q = query({
@@ -1040,6 +1081,18 @@ export async function runAgent(prompt: string, model?: string, actor?: string): 
     options: {
       mcpServers: { fransua: fransuaMcpServer },
       allowedTools: [...READ_TOOL_NAMES, ...ARCHIVO_TOOL_NAMES, ...WRITE_TOOL_NAMES],
+      // SOLO sus herramientas (21-12-2026). `allowedTools` pre-aprueba pero NO
+      // restringe: en prod Fransua usó Read (ficheros del contenedor), Agent y
+      // Skill. `tools: []` quita TODAS las integradas; la lista negra es la
+      // segunda llave por si una versión del SDK cambia el sentido de [].
+      tools: [],
+      disallowedTools: [
+        "Bash", "PowerShell", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "LS",
+        "WebFetch", "WebSearch", "Agent", "Task", "Skill", "ToolSearch", "TodoWrite", "Monitor", "Workflow",
+        "SendMessage", "LSP", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "EnterWorktree",
+        "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ListMcpResourcesTool", "ReadMcpResourceTool",
+        "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TaskStop", "TaskOutput", "BashOutput", "KillShell",
+      ],
       // 8 → 14 (17-12-2026): con la lectura general, una respuesta puede ser
       // catálogo → datos → archivo; con 8 se quedaba a medias.
       maxTurns: 14,

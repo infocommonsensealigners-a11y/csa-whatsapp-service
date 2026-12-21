@@ -201,6 +201,31 @@ function buildPrompt(name: string, intel: any, text: string, planTexto: string |
     .join("\n");
 }
 
+/**
+ * MEMORIA DE LA CONVERSACIÓN (21-12-2026). Antes eran los 6 últimos mensajes
+ * recortados a 800 caracteres: «quítame los de pausa» llegaba sin la lista de la
+ * que hablaba. Ahora: hasta 16 mensajes y ~16.000 caracteres, del más reciente
+ * hacia atrás (el último de Fransua casi entero, que es donde están las cifras y
+ * los filtros que Fran retoma). PURO.
+ */
+export function historialParaPrompt(history: Array<{ role: string; content: string }> | undefined, presupuesto = 16_000): string {
+  const msgs = (history ?? []).filter((m) => m && typeof m.content === "string" && m.content.trim()).slice(-16);
+  const out: string[] = [];
+  let usados = 0;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    const tope = i >= msgs.length - 2 ? 4_000 : 1_500;
+    const quien = m.role === "assistant" ? "Fransua" : "Fran";
+    let c = String(m.content).trim();
+    if (c.length > tope) c = c.slice(0, tope) + " […]";
+    const linea = `${quien}: ${c}`;
+    if (usados + linea.length > presupuesto) break;
+    out.unshift(linea);
+    usados += linea.length + 1;
+  }
+  return out.join("\n");
+}
+
 export function registerNoteRoutes(app: FastifyInstance): void {
   app.post("/intel/note", async (req, reply) => {
     if (!brainConfigured()) return reply.status(503).send({ ok: false, error: "brain-not-configured" });
@@ -634,10 +659,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
     const off = madridOffset(ahora);
     const hoyISO = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(ahora);
     const hoyLegible = ahora.toLocaleString("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
-    const hist = (body.history ?? [])
-      .slice(-6)
-      .map((m) => `${m.role === "assistant" ? "Fransua" : "Fran"}: ${String(m.content).slice(0, 800)}`)
-      .join("\n");
+    const hist = historialParaPrompt(body.history);
     const prompt = [
       "Eres Fransua, el cerebro comercial de Common Sense Aligners (CSA), que VENDE FORMACIÓN a dentistas",
       "(programa SBA, certificación, mentoría, estancia clínica) — NO trata pacientes. Respondes a Fran, el comercial.",
@@ -678,10 +700,28 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       "Con quien YA es cliente/alumno: nunca lenguaje de venta; atención/renovación.",
       "",
       "LECTURA GENERAL Y ARCHIVOS (17-12-2026) — tienes acceso a TODOS los datos del dashboard y puedes FABRICAR archivos:",
-      "- consultar_datos(vista?|libro?+hoja?, ruta?, filtro?, columnas?, orden?, limite?, params?): lee CUALQUIER pestaña de las hojas",
-      "  (CRM: CSA, EDICIONES, MANYCHAT…; FACTURACION por año) o CUALQUIER vista que ya calcula el dashboard (alumnos, leads, negocio,",
-      "  objetivos, metas, facturas, pedidos_sin_factura, pagos, sequra, gastos, talleres, campanas, catalogo, propuestas, llamadas,",
-      "  estancias, certificaciones, publicidad, funnel…). Sin parámetros te da el CATÁLOGO: llámala así si no sabes dónde está un dato.",
+      "- consultar_datos(vista?|api?|libro?+hoja?, ruta?, filtro?, columnas?, orden?, limite?, params?): tu BÓVEDA. Lee CUALQUIER pestaña",
+      "  de las hojas (CRM: CSA, EDICIONES, MANYCHAT…; FACTURACION por año), las vistas curadas (alumnos, leads, negocio, objetivos,",
+      "  facturas, pedidos_sin_factura, sequra, gastos, campanas, catalogo, propuestas, llamadas, estancias, publicidad, funnel…) y, con",
+      "  api=<ruta>, CUALQUIERA de las más de cien PANTALLAS del dashboard (se dan de alta solas: si existe en el dashboard, la puedes",
+      "  leer). Sin parámetros te da el CATÁLOGO con todas: llámala así si no sabes dónde está un dato.",
+      "  DÓNDE ESTÁ CADA CIFRA (úsalas para que tu número sea EL MISMO que ve Fran en pantalla):",
+      "  · Estrategias (Navidad, plan 2027, Inmersión MARPE, escaleras de valor, publicidad…): api=estrategias, ruta=registro.estrategias;",
+      "    cada estrategia trae `versiones` con fecha, quién y `cambios` (lo decidido). La ÚLTIMA versión es la vigente.",
+      "  · Pantalla principal (KPIs de captación, embudo, canales, productos y la CADENA HAMMER de 20 emails: palancas.hammer.activos =",
+      "    leads recorriéndola ahora): api=fransua/pantalla-principal (params anio=2026&mes=12 o desde/hasta; sin params = todo).",
+      "  · WhatsApp «Esperando respuesta» (lo que nos toca contestar): api=fransua/whatsapp-resumen → esperandoRespuesta. NO es la",
+      "    «cola» del retrato (leads a trabajar): si te preguntan por conversaciones sin contestar, da esta y, si ayuda, distingue.",
+      "  · Una campaña de WhatsApp (LEADS SEDO, taller…): api=campanas → resumen.cifras de esa campaña (enCampana, escritos, contestaron,",
+      "    excluidos, fallidos); el detalle, api=campanas/<id>. No la reconstruyas con el CRM: la cifra de la pantalla Campañas es esa.",
+      "  · Facturado / ventas de un periodo: vista=facturas (registro, cada factura con fecha, total y estado; los abonos/rectificativas",
+      "    restan). Da nº de facturas y suma NETA, y menciona los abonos. Objetivos del mes: vista=objetivos (periodo y metas suyos).",
+      "  · seQura: liquidaciones = vista=objetivos (sequra liquidado del periodo) y api=sequra/disbursements; pedidos = vista=sequra.",
+      "  · Email marketing: Kajabi (api=kajabi/stats, aperturas/clics de la cadena Hammer), Brevo/difusiones (api=email-marketing/*) y",
+      "    los leads en la cadena (pantalla principal › palancas.hammer). «No hay actividad» solo si las TRES están vacías.",
+      "  · Publicidad: vista=publicidad, vista=funnel (por plataforma y producto: gasto, leads, CPL), api=ads/insights, api=superagente.",
+      "  · Consumos y costes de herramientas: api=consumo/servicios, consumo/ia, consumo/whatsapp. Reportes: api=reportes. Casos: api=casos/alumnos.",
+      "  Si una pantalla responde con error de permiso o «no conectado», DILO tal cual (qué falta y quién lo conecta) y da lo que sí hay.",
       "- generar_archivo(formato, titulo, tabla?|fuente?, hojas?, grafico?, texto?): fabrica CSV, Excel (xlsx), gráfico (png/svg: barras,",
       "  barras_h, lineas, tarta), documento/informe (html imprimible a PDF, md, txt) o json. Para listados largos pasa `fuente` con los",
       "  mismos parámetros de consultar_datos (lee TODAS las filas sin pasar por ti); para lo que compones tú (resúmenes, cruces), `tabla`.",
@@ -693,6 +733,11 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       "  di exactamente cuál falta y de dónde se sacaría, y da la mejor aproximación con lo que sí hay.",
       "  Lo único que NO haces: escribir en el CRM o en la hoja fuera de las herramientas de acción que ya tienes, y ENVIAR WhatsApp o",
       "  correos (eso lo hace siempre una persona). Para eso, prepara el texto o la lista y díselo.",
+      "ENCARGOS GRANDES (lotes de muchos leads o meses de datos): no hagas una consulta por persona. Filtra en UNA llamada (filtro,",
+      "  columnas) y, si el resultado es largo, entrégalo con generar_archivo pasando `fuente` (lee todas las filas sin pasar por ti).",
+      "  Si aun así no cabe en esta respuesta, entrega lo hecho con su número exacto («llevo 86 de 175»), di qué falta y ofrece seguir.",
+      "MEMORIA: abajo tienes la CONVERSACIÓN PREVIA. «Esos», «quítame los de pausa», «vuelve a buscar», «y de SBA?» se refieren a lo",
+      "  último que hablasteis: reutiliza sus filtros y cifras, no empieces de cero ni preguntes qué lista era.",
       "",
       "RIGOR (IMPORTANTE): NO afirmes cruces de datos (que un lead está en tal lista, que dijo tal cosa, que",
       "encaja en tal estado) por intuición. VERIFÍCALO antes con las herramientas; si no puedes verificarlo,",
@@ -785,10 +830,10 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       "- catalogo — catalogoView: productos | contenido (el contenido gratuito).",
       "- planificacion: plan comercial anual. - conectores: Análisis de llamadas — conectorView: propuestas | rendimiento.",
       "",
-      "LO QUE AÚN NO VES TÚ MISMO (sé honesto y NAVEGA en vez de inventar): el detalle de Tesorería/seQura",
-      "(liquidaciones, pedidos financiados), el desglose de Ads por canal/campaña (CPL, ROAS), las aperturas/clics",
-      "del email marketing, las partidas de gastos una a una, y el detalle por alumno (progreso). De todo eso",
-      "conoces los AGREGADOS del retrato; para el detalle, dilo claro y lleva a Fran a la pantalla con [[IR_A]].",
+      "LO QUE VES (21-12-2026): TODO lo que enseña el dashboard, con consultar_datos (tesorería y seQura, Ads por plataforma y",
+      "producto, email marketing, gastos uno a uno, alumnos uno a uno, estrategias…). Lo único que no está es lo que el propio",
+      "dashboard no tiene (una cuenta que no está conectada, un dato que nadie apunta): entonces di cuál falta, de dónde saldría y",
+      "da la mejor aproximación. Navegar con [[IR_A]] es un EXTRA para que Fran lo vea, nunca un sustituto de darle tú el dato.",
       "ACCIÓN — LLEVAR A UNA PANTALLA: si Fran pregunta algo cuya respuesta completa vive en OTRA sección (p.ej.",
       '"¿cómo va la facturación?" → financiero/facturacion; "¿cuánto llevamos en Ads?" → marketing), responde en',
       "una frase y, SOLO si de verdad ayuda navegar (no lo hagas por rutina), añade como ÚLTIMA línea, sin nada",
@@ -969,10 +1014,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       return reply.status(502).send({ ok: false, error: (e as Error).message });
     }
 
-    const hist = (body.history ?? [])
-      .slice(-6)
-      .map((m) => `${m.role === "assistant" ? "Fransua" : "Fran"}: ${String(m.content).slice(0, 800)}`)
-      .join("\n");
+    const hist = historialParaPrompt(body.history, 8_000);
 
     const prompt = [
       "Eres Fransua, el cerebro comercial de Common Sense Aligners (CSA), que VENDE FORMACIÓN a",

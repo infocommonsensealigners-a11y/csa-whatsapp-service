@@ -56,6 +56,23 @@ const RECHAZO = [
   "no puedo crear",
   "no puedo leer",
   "no cruza con",
+  // 21-12-2026 (certificación): negativas que se colaban como resueltas.
+  "no puedo ver",
+  "no veo ",
+  "no lo veo",
+  "no tengo visibilidad",
+  "no tengo el dato",
+  "no tengo ese dato",
+  "no tengo datos de",
+  "no tengo registro",
+  "no está conectad",
+  "no existe ninguna estrategia",
+  "no hay ninguna estrategia",
+  "no existe estrategia",
+  "fuera de mi alcance",
+  "tendrías que mirarlo",
+  "tendrás que mirarlo",
+  "míralo en la pantalla",
 ];
 
 /**

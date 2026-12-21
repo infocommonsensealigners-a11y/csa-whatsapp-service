@@ -393,29 +393,32 @@ const alumnosListado = tool(
  * dashboard o cualquier vista ya calculada, sin necesitar una herramienta por
  * pregunta. Solo lectura (GET /api/fransua/datos).
  */
-const consultarDatos = tool(
+function buildConsultarDatos(actor: string) {
+  return tool(
   "consultar_datos",
-  "LECTURA GENERAL de TODOS los datos del dashboard, de solo lectura. Úsala cuando ninguna herramienta específica cubra la pregunta — antes de decir que no tienes un dato. Sin parámetros devuelve el CATÁLOGO: los libros de Google (crm: CSA, EDICIONES, MANYCHAT…; facturacion: facturas por año) con sus pestañas, y las VISTAS que ya calcula el dashboard (alumnos, leads, negocio, objetivos, metas, facturas, pedidos_sin_factura, pagos, sequra, gastos, talleres, campanas, catalogo, propuestas, llamadas, estancias, certificaciones, publicidad, funnel…). Con libro+hoja lee esa pestaña como tabla; con vista lee lo calculado (si no es una lista te da su FORMA; pide ruta=<lista> para tenerla como tabla). En tablas: filtro, columnas, orden, limite. Para un listado completo en archivo, pasa los mismos parámetros como `fuente` a generar_archivo.",
+  "LECTURA GENERAL de TODO el dashboard, de solo lectura — es tu BÓVEDA: cualquier pantalla y cualquier pestaña. Úsala cuando ninguna herramienta específica cubra la pregunta, y SIEMPRE antes de decir que no tienes un dato. Sin parámetros devuelve el CATÁLOGO: los libros de Google (crm: CSA, EDICIONES, MANYCHAT…; facturacion: facturas por año) con sus pestañas, las VISTAS curadas (alumnos, leads, negocio, objetivos, facturas, pedidos_sin_factura, sequra, gastos, campanas, catalogo, propuestas, llamadas, estancias, certificaciones, publicidad, funnel…) y las RUTAS: más de cien pantallas del dashboard que se leen con api=<ruta> (estrategias = Planificación › Estrategias, sequra/disbursements = liquidaciones de seQura, fransua/pantalla-principal = cifras de la pantalla principal y la cadena Hammer de emails, email-marketing/*, consumo/*, reportes, casos/alumnos, talleres, tripwire, superagente, agenda/*, estancias/*, conectores/*, renovacion/triage…). Con libro+hoja lee esa pestaña como tabla; con vista o api lee lo calculado (si no es una lista te da su FORMA; pide ruta=<lista> para tenerla como tabla). En tablas: filtro, columnas, orden, limite. Para un listado completo en archivo, pasa los mismos parámetros como `fuente` a generar_archivo.",
   {
-    vista: z.string().optional().describe("clave de una vista calculada (ver catálogo): 'alumnos', 'objetivos', 'facturas', 'campanas'…"),
+    vista: z.string().optional().describe("clave de una vista curada (ver catálogo): 'alumnos', 'objetivos', 'facturas', 'campanas'…"),
+    api: z.string().optional().describe("CUALQUIER pantalla del dashboard por su ruta (ver RUTAS del catálogo): 'estrategias', 'sequra/disbursements', 'fransua/pantalla-principal', 'conectores/propuestas/<id>'…"),
     libro: z.string().optional().describe("'crm' (por defecto) o 'facturacion'"),
     hoja: z.string().optional().describe("pestaña del libro: 'CSA', 'EDICIONES', 'MANYCHAT SBA', '2026'…"),
     rango: z.string().optional().describe("rango dentro de la pestaña, 'A1:H200' (opcional)"),
     cabecera: z.string().optional().describe("fila de la cabecera si la detección falla"),
-    ruta: z.string().optional().describe("en una vista: ruta a la parte que quieres, 'alumnos', 'stats.porMes'…"),
+    ruta: z.string().optional().describe("en una vista o api: ruta a la parte que quieres, 'alumnos', 'registro.estrategias', 'stats.porMes'…"),
     filtro: z.string().optional().describe("condiciones separadas por ';': 'Estado~propuesta; Producto=SBA; Total>=1000; Fecha>=2026-12-01; Email:vacio'"),
     columnas: z.string().optional().describe("columnas a devolver, separadas por comas"),
     orden: z.string().optional().describe("columna para ordenar; '-columna' = descendente"),
     limite: z.string().optional().describe("máximo de filas (por defecto 200, máx. 5000)"),
     desde: z.string().optional().describe("filas a saltar (paginar)"),
-    params: z.string().optional().describe("parámetros propios de la vista, 'estado=activos&producto=sba' o 'desde=2026-12-01&hasta=2026-12-31'"),
+    params: z.string().optional().describe("parámetros propios de la vista o pantalla, 'estado=activos&producto=sba' o 'desde=2026-12-01&hasta=2026-12-31'"),
   },
   async (args: Record<string, string | undefined>) => {
-    const r = await getDatos(args);
+    const r = await getDatos({ ...args, actor });
     if (!r) return txt("No he podido consultar los datos del dashboard ahora mismo (sin conexión con el dashboard). No me lo invento: vuelve a preguntarme en un momento.");
     return txt(textoDatos(r));
   }
-);
+  );
+}
 
 const dormidosReactivables = tool(
   "dormidos_reactivables",
@@ -915,6 +918,7 @@ const tablaZ = z.object({
 const fuenteZ = z
   .object({
     vista: z.string().optional(),
+    api: z.string().optional(),
     libro: z.string().optional(),
     hoja: z.string().optional(),
     rango: z.string().optional(),
@@ -927,7 +931,15 @@ const fuenteZ = z
   })
   .describe("los mismos parámetros de consultar_datos: el dashboard lee TODAS las filas (hasta 5000) sin pasarlas por ti");
 
-function buildArchivoTools(archivos: ArchivoFabricado[]) {
+/** Añade quién pregunta a cada `fuente` del encargo (para que el dashboard aplique sus permisos). */
+function conActor(encargo: Record<string, unknown>, actor: string): Record<string, unknown> {
+  if (!/@/.test(actor)) return encargo;
+  const fuente = (f: unknown) => (f && typeof f === "object" ? { ...(f as Record<string, unknown>), actor } : f);
+  const hojas = Array.isArray(encargo.hojas) ? encargo.hojas.map((h) => (h && typeof h === "object" ? { ...(h as Record<string, unknown>), fuente: fuente((h as Record<string, unknown>).fuente) } : h)) : encargo.hojas;
+  return { ...encargo, ...(encargo.fuente ? { fuente: fuente(encargo.fuente) } : {}), ...(hojas ? { hojas } : {}) };
+}
+
+function buildArchivoTools(archivos: ArchivoFabricado[], actor: string) {
   const generarArchivo = tool(
     "generar_archivo",
     "FABRICA un archivo para que Fran lo descargue desde el chat: csv, xlsx (Excel, varias pestañas con `hojas`), png o svg (gráfico de barras, barras_h, lineas o tarta), html (documento o informe con texto en markdown + gráfico + tabla; se imprime a PDF desde el navegador), md, txt o json. Los datos: `tabla` que compones tú, o `fuente` (parámetros de consultar_datos; para listados largos usa SIEMPRE fuente, no copies filas). El gráfico: `etiquetas`+`series`, o `x`+`y` con columnas de la tabla. Devuelve el enlace; el botón de descarga le aparece a Fran solo. Úsala SIEMPRE que pidan un CSV, Excel, listado para descargar, gráfico, imagen, informe, documento o resumen para guardar/imprimir.",
@@ -954,7 +966,7 @@ function buildArchivoTools(archivos: ArchivoFabricado[]) {
         .optional(),
     },
     async (args: Record<string, unknown>) => {
-      const r = await postArchivo(args);
+      const r = await postArchivo(conActor(args, actor));
       if (!r) return txt("No he podido fabricar el archivo ahora mismo (sin conexión con el dashboard). Dilo tal cual y ofrece reintentarlo.");
       if (!r.ok) return txt(`No he podido fabricar el archivo: ${r.error}. Corrige lo que dice y vuelve a llamar a generar_archivo.`);
       archivos.push(r);
@@ -1015,7 +1027,8 @@ export async function runAgent(prompt: string, model?: string, actor?: string): 
   const who = (actor && String(actor).trim()) || "Fran";
   const writeTools = buildWriteTools(who);
   const archivos: ArchivoFabricado[] = [];
-  const archivoTools = buildArchivoTools(archivos);
+  const archivoTools = buildArchivoTools(archivos, who);
+  const consultarDatos = buildConsultarDatos(who);
   const fransuaMcpServer = createSdkMcpServer({
     name: "fransua",
     version: "1.0.0",

@@ -16,6 +16,10 @@ import { config } from "../config";
 
 export interface DatosParams {
   vista?: string;
+  /** Cualquier pantalla del dashboard por su ruta («estrategias», «sequra/disbursements»…). */
+  api?: string;
+  /** Email de quien pregunta: el dashboard aplica sus permisos. */
+  actor?: string;
   libro?: string;
   hoja?: string;
   rango?: string;
@@ -38,6 +42,7 @@ export type DatosRespuesta =
       tipo: "catalogo";
       libros: { clave: string; descripcion: string; pestanas: { titulo: string; filas: number; columnas: number }[] }[];
       vistas: { clave: string; descripcion: string; params?: string }[];
+      rutas?: { ruta: string; pantalla: string; descripcion: string }[];
       uso: string;
     }
   | { ok: true; tipo: "tabla"; fuente: string; total: number; devueltas: number; columnas: string[]; filas: Registro[]; recortado: boolean; filaCabecera?: number }
@@ -97,6 +102,21 @@ const celda = (v: unknown): string => {
   return s.replace(/[\t\r\n]+/g, " ").slice(0, 300);
 };
 
+/** Rutas por pantalla, una línea por pantalla: «Pantalla: ruta (qué es) · ruta…». PURO. */
+export function agruparRutas(rutas: { ruta: string; pantalla: string; descripcion: string }[]): string[] {
+  const grupos = new Map<string, string[]>();
+  for (const r of rutas) {
+    const corta = r.descripcion
+      .replace(/^(GET|POST)?\s*\/api\/\S+\s*[—–-]*\s*/i, "")
+      .split(/(?<=[.:;])\s/)[0]
+      .slice(0, 90);
+    const k = r.pantalla || "Otras";
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k)!.push(corta ? `${r.ruta} (${corta})` : r.ruta);
+  }
+  return [...grupos].map(([k, v]) => `- ${k}: ${v.join(" · ")}`);
+}
+
 /** El texto que recibe Fransua de `consultar_datos`. PURO (lo prueba scripts/test-fransua-general.ts). */
 export function textoDatos(r: DatosRespuesta): string {
   if (!r.ok) return `No he podido leerlo: ${r.error}`;
@@ -110,6 +130,13 @@ export function textoDatos(r: DatosRespuesta): string {
       "VISTAS que ya calcula el dashboard (vista=<clave>; los parámetros propios van en params='a=1&b=2'):",
       ...r.vistas.map((v) => `- ${v.clave}: ${v.descripcion}${v.params ? ` [params: ${v.params}]` : ""}`),
       "",
+      ...(r.rutas?.length
+        ? [
+            `RUTAS — TODAS las pantallas del dashboard (${r.rutas.length}), api=<ruta>; [x] = pon el valor; agrupadas por pantalla:`,
+            ...agruparRutas(r.rutas),
+            "",
+          ]
+        : []),
       `CÓMO: ${r.uso}`,
     ].join("\n");
   }

@@ -980,7 +980,7 @@ function conActor(encargo: Record<string, unknown>, actor: string): Record<strin
 function buildArchivoTools(archivos: ArchivoFabricado[], actor: string) {
   const generarArchivo = tool(
     "generar_archivo",
-    "FABRICA un archivo para que Fran lo descargue desde el chat: csv, xlsx (Excel, varias pestañas con `hojas`), png o svg (gráfico de barras, barras_h, lineas o tarta), html (documento o informe con texto en markdown + gráfico + tabla; se imprime a PDF desde el navegador), md, txt o json. Los datos: `tabla` que compones tú, o `fuente` (parámetros de consultar_datos; para listados largos usa SIEMPRE fuente, no copies filas). El gráfico: `etiquetas`+`series`, o `x`+`y` con columnas de la tabla. Devuelve el enlace; el botón de descarga le aparece a Fran solo. Úsala SIEMPRE que pidan un CSV, Excel, listado para descargar, gráfico, imagen, informe, documento o resumen para guardar/imprimir.",
+    "FABRICA un archivo para que Fran lo descargue desde el chat: csv, xlsx (Excel, varias pestañas con `hojas`), png o svg (gráfico de barras, barras_h, lineas o tarta), html (documento o informe con texto en markdown + gráfico + tabla; se imprime a PDF desde el navegador), md, txt o json. Los datos: `tabla` que compones tú, o `fuente` (parámetros de consultar_datos; para listados largos usa SIEMPRE fuente, no copies filas; p. ej. alumnos activos por edición = fuente {vista:'alumnos', params:'estado=activos', ruta:'alumnos', columnas:'nombre,edicion,producto,inicio,fin,diasQuedan,estado,telefono,email'} + dividirPor:'edicion'). El gráfico: `etiquetas`+`series`, o `x`+`y` con columnas de la tabla. Devuelve el enlace; el botón de descarga le aparece a Fran solo. Úsala SIEMPRE que pidan un CSV, Excel, listado para descargar, gráfico, imagen, informe, documento o resumen para guardar/imprimir.",
     {
       formato: z.enum(["csv", "xlsx", "png", "svg", "html", "md", "txt", "json"]),
       titulo: z.string().describe("título del archivo (también su nombre)"),
@@ -991,6 +991,10 @@ function buildArchivoTools(archivos: ArchivoFabricado[], actor: string) {
         .array(z.object({ nombre: z.string(), tabla: tablaZ.optional(), fuente: fuenteZ.optional() }))
         .optional()
         .describe("solo xlsx: varias pestañas"),
+      dividirPor: z
+        .string()
+        .optional()
+        .describe("solo xlsx: UNA pestaña por cada valor de esta columna de la tabla/fuente (p. ej. 'edicion'), más «Resumen». Para «separado por edición/producto/estado» usa fuente + dividirPor: nunca copies filas ni montes las pestañas a mano"),
       grafico: z
         .object({
           tipo: z.enum(["barras", "barras_h", "lineas", "tarta"]),

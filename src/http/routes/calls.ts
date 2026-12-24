@@ -96,8 +96,7 @@ function buildCalibracionBlock(cals: CalibracionHint[]): string {
 
 /** Programa de la llamada (auditoría 2026-07-28): antes el prompt SIEMPRE
  *  hablaba de SBA y sus precios → en llamadas de la Certificación Invisalign el
- *  análisis evaluaba con la oferta equivocada (2.900€, SIN pronto
- *  pago) y el sesgo entraba además en la recalibración. Mismos datos que
+ *  análisis evaluaba con la oferta equivocada (2.900€) y el sesgo entraba además en la recalibración. Mismos datos que
  *  dashboard/lib/domain/conectoresProgramas.ts. */
 type ProgramaKey = "sba" | "cert" | "estancia" | "marpe" | "pack3";
 const PROGRAMA_BRIEF: Record<ProgramaKey, { nombre: string; oferta: string }> = {
@@ -107,7 +106,7 @@ const PROGRAMA_BRIEF: Record<ProgramaKey, { nombre: string; oferta: string }> = 
   },
   cert: {
     nombre: "Certificación en Ortodoncia Plástica (para doctores que ya usan Invisalign/Spark)",
-    oferta: "PRECIO (aplazado 322,22€×9 cuotas, total 2.900€ — SIN descuento por pago único, ROI)",
+    oferta: "PRECIO (aplazado 322,22€×9 cuotas, total 2.900€; 10% dto. por pago único: 2.610€, ROI)",
   },
   estancia: {
     nombre: "Estancia clínica SUELTA en Ortodoncia Lozano (UN DÍA presencial, sin el programa de 10 meses)",

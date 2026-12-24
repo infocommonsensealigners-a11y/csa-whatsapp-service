@@ -94,7 +94,8 @@ export function registerAvatarRoutes(app: FastifyInstance): void {
   app.get("/avatars/:jid", async (request, reply) => {
     const jid = jidDeRuta((request.params as { jid: string }).jid);
     const file = await ensureAvatar(jid);
-    if (!file) return reply.status(404).send();
+    // 204, no 404: no tener foto no es un fallo, y así el navegador lo recuerda una hora.
+    if (!file) return reply.header("cache-control", "private, max-age=3600").status(204).send();
     reply.header("cache-control", "private, max-age=3600");
     return reply.type("image/jpeg").send(fs.createReadStream(file));
   });

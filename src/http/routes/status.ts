@@ -26,10 +26,10 @@ export function registerStatusRoutes(app: FastifyInstance): void {
   // /backup/run mueve datos reales a Supabase Storage → mismo token de admin
   // que /admin/* (auditoría 2026-07-28: antes estaba abierto a cualquiera con
   // acceso de red al sidecar; el GET /backup/status sigue libre, solo informa).
-  const ADMIN_TOKEN = (process.env.WA_ADMIN_TOKEN ?? "csa-migrate-2026").trim();
+  const ADMIN_TOKEN = (process.env.WA_ADMIN_TOKEN || process.env.FRANSUA_INTERNAL_TOKEN || "").trim();
   app.post("/backup/run", async (req, reply) => {
     const got = String((req.headers["x-admin-token"] as string | undefined) ?? "").trim();
-    if (got !== ADMIN_TOKEN) return reply.status(401).send({ ok: false, error: "token inválido" });
+    if (!ADMIN_TOKEN || got !== ADMIN_TOKEN) return reply.status(401).send({ ok: false, error: "token inválido" });
     return runSidecarBackup(true);
   });
 

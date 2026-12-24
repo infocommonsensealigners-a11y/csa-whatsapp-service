@@ -23,7 +23,9 @@ import { fusionarPar, planFusion } from "../../db/fusion";
 import { backfillLidPhones, resolvePhonesToLids } from "../../wa/lidMap";
 import { emitSse } from "../sse";
 
-const TOKEN = (process.env.WA_ADMIN_TOKEN ?? "csa-migrate-2026").trim();
+// Sin WA_ADMIN_TOKEN vale el secreto interno, que los dos servicios ya comparten (24-12-2026:
+// antes había aquí una clave escrita en el código). Sin ninguno de los dos, nada entra.
+const TOKEN = (process.env.WA_ADMIN_TOKEN || process.env.FRANSUA_INTERNAL_TOKEN || "").trim();
 
 type ChatRow = {
   jid: string;
@@ -73,7 +75,7 @@ export function registerAdminRoutes(app: FastifyInstance): void {
     const body = request.body as { token?: string } | null;
     const q = request.query as { t?: string } | undefined;
     const provided = String(body?.token ?? q?.t ?? request.headers["x-wa-admin"] ?? "");
-    if (provided !== TOKEN) return reply.status(401).send({ ok: false, error: "token inválido" });
+    if (!TOKEN || provided !== TOKEN) return reply.status(401).send({ ok: false, error: "token inválido" });
     try {
       return { ok: true, ...backfillLidPhones() };
     } catch (e) {
@@ -91,7 +93,7 @@ export function registerAdminRoutes(app: FastifyInstance): void {
     const body = request.body as { token?: string; phones?: unknown } | null;
     const q = request.query as { t?: string } | undefined;
     const provided = String(body?.token ?? q?.t ?? request.headers["x-wa-admin"] ?? "");
-    if (provided !== TOKEN) return reply.status(401).send({ ok: false, error: "token inválido" });
+    if (!TOKEN || provided !== TOKEN) return reply.status(401).send({ ok: false, error: "token inválido" });
     const phones = Array.isArray(body?.phones) ? body!.phones.map((p) => String(p)) : [];
     if (phones.length === 0) return reply.status(400).send({ ok: false, error: "phones vacío" });
     if (phones.length > 100) return reply.status(400).send({ ok: false, error: "máximo 100 teléfonos por llamada" });
@@ -140,7 +142,7 @@ export function registerAdminRoutes(app: FastifyInstance): void {
     const body = request.body as { token?: string; dryRun?: boolean } | null;
     const q = request.query as { t?: string } | undefined;
     const provided = String(body?.token ?? q?.t ?? request.headers["x-wa-admin"] ?? "");
-    if (provided !== TOKEN) return reply.status(401).send({ ok: false, error: "token inválido" });
+    if (!TOKEN || provided !== TOKEN) return reply.status(401).send({ ok: false, error: "token inválido" });
     const dryRun = body?.dryRun !== false;
     try {
       const db = getDb();
@@ -168,7 +170,7 @@ export function registerAdminRoutes(app: FastifyInstance): void {
     // El token va en el cuerpo o en query (el proxy descarta cabeceras custom);
     // se acepta también la cabecera por si se llama directo al sidecar.
     const provided = String(body?.token ?? q?.t ?? request.headers["x-wa-admin"] ?? "");
-    if (provided !== TOKEN) {
+    if (!TOKEN || provided !== TOKEN) {
       return reply.status(401).send({ ok: false, error: "token inválido" });
     }
     const db = getDb();
@@ -263,7 +265,7 @@ export function registerAdminRoutes(app: FastifyInstance): void {
   // <jid_con__>.jpg que espera la ruta /avatars/:jid.
   app.post("/admin/upload-avatars", async (request, reply) => {
     const body = request.body as { token?: string; files?: { name: string; b64: string }[] } | null;
-    if (String(body?.token ?? "") !== TOKEN) {
+    if (!TOKEN || String(body?.token ?? "") !== TOKEN) {
       return reply.status(401).send({ ok: false, error: "token inválido" });
     }
     fs.mkdirSync(config.avatarsDir, { recursive: true });

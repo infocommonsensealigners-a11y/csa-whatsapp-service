@@ -11,7 +11,7 @@ import path from "node:path";
 const PROD = (process.env.PROD_URL ?? "https://csa-dashboard-production.up.railway.app").replace(/\/$/, "");
 const EMAIL = process.env.DASH_EMAIL ?? "";
 const PASS = process.env.DASH_PASS ?? "";
-const TOKEN = (process.env.WA_ADMIN_TOKEN ?? "csa-migrate-2026").trim();
+const TOKEN = (process.env.WA_ADMIN_TOKEN || process.env.FRANSUA_INTERNAL_TOKEN || "").trim();
 const DIR = path.resolve(process.cwd(), "data", "avatars");
 const BATCH = 6;
 

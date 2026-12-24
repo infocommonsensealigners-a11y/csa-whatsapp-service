@@ -291,6 +291,7 @@ const leadsDelCrm = tool(
     const nowSec = Math.floor(Date.now() / 1000);
     const qEstado = norm(args.estado);
     const out: string[] = [];
+    const porEstado = new Map<string, number>();
     let total = 0;
     const limit = Math.min(Math.max(args.limit ?? 60, 1), 100);
     for (const l of dir) {
@@ -303,6 +304,7 @@ const leadsDelCrm = tool(
         if ((nowSec - Number(it.last_ts)) / 86400 > args.silencio_max_dias) continue;
       }
       total++;
+      porEstado.set(l.estado ?? "?", (porEstado.get(l.estado ?? "?") ?? 0) + 1);
       if (out.length < limit) {
         const silencio = it?.last_ts ? `${Math.round((nowSec - Number(it.last_ts)) / 86400)}d` : "sin conversación";
         out.push(`- ${l.name ?? "?"} (fila ${l.source_row})${l.phone ? ` · tel ${l.phone}` : ""} · ${l.estado ?? "?"} · ${it?.temperatura ?? "sin intel"} · últ. msg ${silencio}`);
@@ -310,7 +312,7 @@ const leadsDelCrm = tool(
     }
     if (total === 0) return txt("Ningún lead del CRM cumple esos filtros.");
     return txt(
-      `${total} leads del CRM cumplen (muestro ${out.length}; para [[VISTA_CRM]] usa sus teléfonos, la fila como apoyo):\n` +
+      `${total} leads del CRM cumplen (muestro ${out.length}; para [[VISTA_CRM]] usa sus teléfonos, la fila como apoyo).\nPor estado (ya contado, no lo sumes tú): ${[...porEstado].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ")}\n` +
         out.join("\n")
     );
   }
@@ -355,7 +357,9 @@ const leadsFiltrados = tool(
       [
         `${r.total} leads de ${r.totalCrm} cumplen [${partes.join(" · ") || "sin filtros"}].`,
         r.sinCoincidencia?.length ? `⚠️ Sin coincidencia en el CRM: ${r.sinCoincidencia.join(", ")} (revisa cómo se escribe).` : "",
-        `Por origen de la entrada: ${reparto(r.porOrigen) || "—"}`,
+        r.reentradas ? `De ellos, ${r.nuevos} NUEVOS (primera vez; es lo que el dashboard llama «Leads nuevos») y ${r.reentradas} reentradas (ya estaban en el CRM).` : "",
+        `Por origen PRINCIPAL (como en la pantalla del dashboard; úsalo para «qué origen trae más»): ${reparto(r.porOrigenPrincipal) || "—"}`,
+        `Por origen de ESTA entrada (cuenta las reentradas): ${reparto(r.porOrigen) || "—"}`,
         `Por estado: ${reparto(r.porEstado) || "—"}`,
         muestra.length ? `Muestra (${muestra.length}${(r.total ?? 0) > muestra.length ? ` de ${r.total}` : ""}):\n${muestra.join("\n")}` : "",
         r.csvUrl

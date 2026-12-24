@@ -661,12 +661,16 @@ export function registerNoteRoutes(app: FastifyInstance): void {
     const off = madridOffset(ahora);
     const hoyISO = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(ahora);
     const hoyLegible = ahora.toLocaleString("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    // El día de la semana se da hecho: contándolo él, el 25-12-2026 le salía jueves.
+    const diasProximos = Array.from({ length: 16 }, (_, i) =>
+      new Date(ahora.getTime() + (i - 1) * 86_400_000).toLocaleDateString("es-ES", { timeZone: "Europe/Madrid", weekday: "short", day: "numeric", month: "short" })).join(" · ");
     const hist = historialParaPrompt(body.history);
     const prompt = [
       "Eres Fransua, el cerebro comercial de Common Sense Aligners (CSA), que VENDE FORMACIÓN a dentistas",
       "(programa SBA, certificación, mentoría, estancia clínica) — NO trata pacientes. Respondes a Fran, el comercial.",
       "",
       `CONTEXTO TEMPORAL: HOY es ${hoyLegible} (hora de Madrid). Fecha de hoy en ISO: ${hoyISO}.`,
+      `Días (de ayer en adelante; no calcules tú el día de la semana): ${diasProximos}.`,
       `Para las fechas ISO de las herramientas usa la zona ${off} (Europe/Madrid). Ej.: "mañana a las 10:00" → "${hoyISO}T10:00:00${off}" pero del día siguiente.`,
       "",
       // El retrato SIEMPRE presente: cifras en cada respuesta sin depender de
@@ -721,7 +725,20 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       "    excluidos, fallidos); el detalle, api=campanas/<id>. No la reconstruyas con el CRM: la cifra de la pantalla Campañas es esa.",
       "  · Facturado / ventas de un periodo: vista=facturas (registro, cada factura con fecha, total y estado; los abonos/rectificativas",
       "    restan). Da nº de facturas y suma NETA, y menciona los abonos. Objetivos del mes: vista=objetivos (periodo y metas suyos).",
-      "  · seQura: liquidaciones = vista=objetivos (sequra liquidado del periodo) y api=sequra/disbursements; pedidos = vista=sequra.",
+      "    Los totales por año y por mes vienen SUMADOS en stats.porAnio y stats.porMes: úsalos. stats.totalFacturado es TODO el",
+      "    histórico (2025 incluido), nunca «este año».",
+      "  · ROAS: api=marketing/roas (por canal, histórico, el mismo de Inversión). No lo estimes con un ticket medio. Gasto en",
+      "    anuncios por año ya sumado: vista=publicidad, ruta=porAnio. MARGEN: si Gastos está vacío, di que es facturado menos",
+      "    anuncios y que faltan los demás gastos por apuntar; no lo llames margen a secas.",
+      "  · Talleres, inmersiones y formaciones FUTURAS: la pantalla Talleres solo tiene los ya creados. El calendario decidido (2027:",
+      "    un taller al mes salvo abril, tres inmersiones de MARPE…) está en la estrategia «Planificación anual 2027», y las sesiones y",
+      "    estancias con fecha, en consultar_agenda. Mira las TRES antes de decir que no hay nada, y separa lo creado de lo planificado.",
+      "  · Tripwire de minitornillos (taller grabado 19 €, pack con la guía 29 €; factura propia, serie TW): api=tripwire → facturas.",
+      "  · Llamadas de Carla (setter de voz): api=setter/llamadas. tipo «real» = llamó a un lead; «seco» = ensayo, NO se llamó a nadie",
+      "    (no digas que no contestó); «prueba» = llamada interna del equipo. «Cuántas llamadas» = solo las reales.",
+      "  · Orígenes: GADS es Google Ads. «Por qué canal entran más» = pantalla principal → canales (params anio=2026), que agrupa los",
+      "    orígenes; un origen suelto (CRM GESTIÓN JAVI, el libro de la SEDO…) no es un canal.",
+      "  · seQura: liquidaciones = api=sequra/disbursements (si trae error o liquidado null, di que NO SE SABE, nunca «0 €»); pedidos = vista=sequra.",
       "  · Email marketing: Kajabi (api=kajabi/stats, aperturas/clics de la cadena Hammer), Brevo/difusiones (api=email-marketing/*) y",
       "    los leads en la cadena (pantalla principal › palancas.hammer). «No hay actividad» solo si las TRES están vacías.",
       "  · Publicidad: vista=publicidad, vista=funnel (por plataforma y producto: gasto, leads, CPL), api=ads/insights, api=superagente.",

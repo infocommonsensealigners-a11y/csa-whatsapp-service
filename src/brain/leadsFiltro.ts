@@ -28,7 +28,10 @@ export interface LeadsFiltroRespuesta {
   totalCrm?: number;
   aplicado?: { origenes: string[]; estados: string[]; productos: string[]; fecha: { from?: string; to?: string } | null; texto: string };
   sinCoincidencia?: string[];
+  nuevos?: number;
+  reentradas?: number;
   porOrigen?: Record<string, number>;
+  porOrigenPrincipal?: Record<string, number>;
   porEstado?: Record<string, number>;
   muestra?: Array<{ fila: number; nombre: string; telefono: string; estado: string; producto: string; origen: string; fecha: string | null; reentrada: boolean }>;
   csvUrl?: string;

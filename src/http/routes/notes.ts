@@ -727,7 +727,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       "    restan). Da nº de facturas y suma NETA, y menciona los abonos. Objetivos del mes: vista=objetivos (periodo y metas suyos).",
       "    Los totales por año y por mes vienen SUMADOS en stats.porAnio y stats.porMes: úsalos. stats.totalFacturado es TODO el",
       "    histórico (2025 incluido), nunca «este año».",
-      "  · ROAS: api=marketing/roas (por canal, histórico, el mismo de Inversión). No lo estimes con un ticket medio. Gasto en",
+      "  · ROAS: api=marketing/roas (por canal, histórico, el mismo de Inversión). No lo estimes con un ticket medio ni dividas TODO lo facturado entre el gasto: eso no es ROAS. Si piden el de un año, da el histórico y di que por año no existe. El registro de facturas EMPIEZA en mayo de 2025: al comparar 2025 con 2026, dilo y compara de mayo a diciembre. Gasto en",
       "    anuncios por año ya sumado: vista=publicidad, ruta=porAnio. MARGEN: si Gastos está vacío, di que es facturado menos",
       "    anuncios y que faltan los demás gastos por apuntar; no lo llames margen a secas.",
       "  · Talleres, inmersiones y formaciones FUTURAS: la pantalla Talleres solo tiene los ya creados. El calendario decidido (2027:",

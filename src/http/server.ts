@@ -24,7 +24,6 @@ import { registerProposalRoutes } from "./routes/proposals";
 import { registerCallRoutes } from "./routes/calls";
 import { registerRenewalRoutes } from "./routes/renewals";
 import { registerLinkLeadsRoutes } from "./routes/linkLeads";
-import { registerMarketingRoutes } from "./routes/marketing";
 import { registerSendRoutes } from "./routes/send";
 import { registerLabelRoutes } from "./routes/labels";
 import { registerCampanaRoutes } from "./routes/campanas";
@@ -52,7 +51,6 @@ export async function startHttpServer(): Promise<FastifyInstance> {
   registerCallRoutes(app);
   registerRenewalRoutes(app); // /calls/analyze-renewal — contento del alumno + mejoras del curso
   registerLinkLeadsRoutes(app);
-  registerMarketingRoutes(app); // /intel/marketing-ask — resucita la barra de Inversión
   registerSendRoutes(app); // /chats/:jid/send — respuesta MANUAL desde el teléfono flotante
   registerLabelRoutes(app); // /labels y /chats/:jid/labels — etiquetas BIDIRECCIONALES
   registerCampanaRoutes(app); // /campanas/marca — avisos de las campañas por la API de Meta (marca de agua + notas)

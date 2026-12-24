@@ -1,4 +1,7 @@
-/** Prueba end-to-end de las rutas de agenda (Fastify inject, sin puerto). */
+/**
+ * Prueba end-to-end de las rutas de agenda (Fastify inject, sin puerto).
+ * CREA y borra un evento en el calendario de verdad: solo a mano, con `tsx --env-file=.env`.
+ */
 import Fastify from "fastify";
 import { registerCalendarRoutes } from "../src/http/routes/calendar";
 

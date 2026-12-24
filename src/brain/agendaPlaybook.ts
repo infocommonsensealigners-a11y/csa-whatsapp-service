@@ -50,9 +50,6 @@ function madridOffset(d: Date): string {
   return m ? m[1].replace(/(\d{2})(\d{2})$/, "$1:$2") : "+02:00";
 }
 
-// ── APRENDER EL PLAYBOOK ────────────────────────────────────────────────────────
-const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
-
 interface LearnRow { titulo: string; tipo: string | null; start_at: string; all_day: boolean; }
 
 /** Digest compacto y barato de los eventos de Fran para alimentar al LLM. */
@@ -191,9 +188,6 @@ export async function getAgendaPlaybook(): Promise<{ texto: string; at: string |
   }
 }
 
-// ── LEADS CANDIDATOS (calco compacto de intel.ts) ───────────────────────────────
-const INTEL_COLS =
-  "jid,phone,display_name,source_row,producto,first_ts,last_ts,msg_count,from_me_count,temperatura,resumen,intervalos,etiquetas";
 const STRATEGY_SINCE = "2025-04-01";
 const daysSince = (ts: number | null) => (ts ? Math.floor(Date.now() / 1000 - ts) / 86400 : Infinity);
 

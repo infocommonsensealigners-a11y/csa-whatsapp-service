@@ -170,10 +170,3 @@ export function arrancarWorkerCampanas(): void {
   })();
 }
 
-export function pararWorkerCampanas(): void {
-  corriendo = false;
-}
-
-export function estadoWorkerCampanas(): { habilitado: boolean; corriendo: boolean; ultimoError: string | null } {
-  return { habilitado: habilitado(), corriendo, ultimoError: paradoPor };
-}

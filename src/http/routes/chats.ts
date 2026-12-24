@@ -4,7 +4,6 @@
  *  - GET  /chats/index                      → mapa teléfono → chat (para el CRM)
  *  - GET  /chats/:jid/messages?beforeTs=&limit= → { messages, campana, notas, unreadFrom, unreadCount }
  *  - POST /chats/:jid/opened                → marca leído local (last_opened_at)
- *  - POST /chats/:jid/ignore                → { ignored: boolean }
  *  - POST /chats/:jid/presence              → suscribe la presencia del contacto (escribiendo…)
  *
  * Toda ruta `/chats/:jid/...` acepta cualquier jid de la persona (también un
@@ -610,19 +609,6 @@ export function registerChatRoutes(app: FastifyInstance): void {
     getDb()
       .prepare("UPDATE chats SET last_opened_at = ?, updated_at = ? WHERE jid = ?")
       .run(Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000), jid);
-    emitSse({ type: "chat.updated", jid });
-    return { ok: true };
-  });
-
-  app.post("/chats/:jid/ignore", async (request, reply) => {
-    const jid = jidDeRuta((request.params as { jid: string }).jid);
-    const body = request.body as { ignored?: unknown } | null;
-    if (typeof body?.ignored !== "boolean") {
-      return reply.status(400).send({ ok: false, error: 'Requiere body { "ignored": boolean }.' });
-    }
-    getDb()
-      .prepare("UPDATE chats SET ignored = ?, updated_at = ? WHERE jid = ?")
-      .run(body.ignored ? 1 : 0, Math.floor(Date.now() / 1000), jid);
     emitSse({ type: "chat.updated", jid });
     return { ok: true };
   });

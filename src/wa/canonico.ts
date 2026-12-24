@@ -100,9 +100,3 @@ export function aprenderMapeo(
   }
 }
 
-/** Todos los jids (canónico + alias) que WhatsApp puede usar para un chat. */
-export function aliasDe(jidCanonico: string, db: Database.Database = getDb()): string[] {
-  const alias = db.prepare("SELECT jid FROM chats WHERE alias_of = ?").all(jidCanonico) as Array<{ jid: string }>;
-  const mapa = db.prepare("SELECT lid FROM wa_lid_map WHERE pn = ?").all(jidCanonico) as Array<{ lid: string }>;
-  return Array.from(new Set([jidCanonico, ...alias.map((a) => a.jid), ...mapa.map((m) => m.lid)]));
-}

@@ -118,21 +118,6 @@ export function marcasDeChat(jid: string): MarcasChat {
   }
 }
 
-/** Los jids que están o han estado en una automatización (para la etiqueta). */
-export function jidsConCampana(): { jid: string; campana: string | null }[] {
-  try {
-    ensureTabla();
-    return getDb()
-      .prepare(
-        `SELECT chat_jid AS jid, MAX(campana) AS campana
-           FROM campana_marcas GROUP BY chat_jid`
-      )
-      .all() as { jid: string; campana: string | null }[];
-  } catch {
-    return [];
-  }
-}
-
 /* -------------------------------------------------------------------------- */
 /* Campañas por la API de Meta (Cloud): el aviso del dashboard                 */
 /* -------------------------------------------------------------------------- */

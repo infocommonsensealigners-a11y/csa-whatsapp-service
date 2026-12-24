@@ -105,16 +105,6 @@ export function clasificarDocumento(texto: string | null | undefined): { key: Pr
   return { key: null, motivo: "no es un programa reconocible" };
 }
 
-/** Agrega los documentos de un chat en el mapa de programas enviados. */
-export function programasDeDocumentos(textos: Array<string | null>): ProgramasEnviados {
-  const out = vacio();
-  for (const t of textos) {
-    const r = clasificarDocumento(t);
-    if (r.key) out[r.key] = true;
-  }
-  return out;
-}
-
 export function algunoEnviado(p: ProgramasEnviados): boolean {
   return p.sba || p.certificacion || p.estancia || p.pei || p.obc;
 }

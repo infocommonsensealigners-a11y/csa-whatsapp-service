@@ -13,31 +13,8 @@ import { getDb } from "../db/db";
 import { planFusion } from "../db/fusion";
 import { SPANISH_MOBILE_PATTERN } from "./jidPhone";
 import { aprenderMapeo } from "./canonico";
-import { claveTelefono, telefonoEs } from "./identidad";
+import { telefonoEs } from "./identidad";
 import { lookupLids } from "./socket";
-
-/** '34600111222@s.whatsapp.net' | '34600111222' → '600111222' si es móvil ES; si no, null. */
-export function pnToSpanishPhone(pn: string | null | undefined): string | null {
-  return telefonoEs(pn);
-}
-
-/**
- * Clave de teléfono para CRUZAR con el CRM: móvil español → 9 dígitos;
- * extranjero → todos sus dígitos con prefijo de país. Mismo formato que
- * `phoneKey` de `linkLeads.ts`, para que las claves casen.
- */
-export function pnToPhoneKey(pn: string | null | undefined): string | null {
-  return claveTelefono(pn);
-}
-
-/** Mapeo en vivo desde la clave de un mensaje (delegado en la capa de identidad). */
-export function recordLidFromKey(
-  jid: string | null | undefined,
-  senderPn: string | null | undefined,
-  source = "senderPn"
-): void {
-  aprenderMapeo(jid, senderPn, source);
-}
 
 export interface LidBackfillResult {
   lidChats: number;

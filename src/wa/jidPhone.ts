@@ -57,8 +57,3 @@ export function jidToPhone(jid: string): string | null {
   return null;
 }
 
-/** '611222333' → '34611222333@s.whatsapp.net'; teléfono no canónico → null. */
-export function phoneToJid(phone: string): string | null {
-  if (!SPANISH_MOBILE_PATTERN.test(phone)) return null;
-  return `34${phone}${INDIVIDUAL_SUFFIX}`;
-}

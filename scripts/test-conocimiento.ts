@@ -79,7 +79,9 @@ for (const f of ficheros) {
   esperar(`${f}: ninguna sección pasa de 1.500 caracteres`, largas, []);
   // El `#` va en el título de cada resultado: es la fuente que Fransua cita al ofrecerlo («según Haynes…»).
   esperar(`${f}: empieza por un título # que nombra la fuente`, /^# \S/.test(texto), true);
-  // Precios y financiación salen SOLO del catálogo: un importe aquí acabaría en boca de Fransua.
+  // Precios y financiación salen SOLO del catálogo: un importe en un libro de ventas acabaría en boca de
+  // Fransua. Las fichas de un producto («…: el producto») sí llevan el suyo: están para eso.
+  if (/^# .*: el producto/.test(texto)) continue;
   esperar(`${f}: sin importes ni cuotas`, /€|\d+[.,]\d{2}\s*(€|eur)|\bcuotas?\b/i.test(texto), false);
 }
 const ignorado = fs.readFileSync(path.resolve(process.cwd(), ".dockerignore"), "utf-8").split(/\r?\n/).map((l) => l.trim());
@@ -102,7 +104,7 @@ esperar("«vídeo selfie» → vídeo selfie de Fran", primera("qué le digo en 
 esperar("«masterclass del Dr. Lozano» → su sección", primera("masterclass del Dr. Lozano"), "Masterclass del Dr. Lozano");
 esperar("«Certificación Invisalign en la publicidad» → cumplimiento", primera("cómo anuncio la Certificación Invisalign en la publicidad"), "Cumplimiento de la publicidad de CSA");
 esperar("«hablar con el Dr. Lozano» → objeciones de confianza", primera("puedo hablar con el Dr. Lozano"), "Objeciones de confianza: el Dr. Lozano, por qué CSA y garantías");
-esperar("la línea de temas del prompt nombra el documento", temasConocimiento().startsWith("Ventas B2B y marca personal de CSA"), true);
+esperar("la línea de temas del prompt nombra el documento", temasConocimiento().includes("Ventas B2B y marca personal de CSA"), true);
 
 console.log(`\n${fallos === 0 ? "✓ TODO OK" : `✗ ${fallos} FALLOS`}`);
 process.exit(fallos === 0 ? 0 : 1);

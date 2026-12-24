@@ -136,7 +136,3 @@ export async function getIntelSnapshot<T = any>(): Promise<T[]> {
   });
 }
 
-/** Para diagnóstico (/intel/cache-stats si algún día hace falta). */
-export function intelCacheInfo(): { cached: boolean; ageMs: number | null } {
-  return { cached: !!entry, ageMs: entry ? Date.now() - entry.at : null };
-}

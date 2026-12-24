@@ -17,6 +17,7 @@ import { ensureClaudeAuth } from "./brain/secrets";
 import { startLeadLinkingScheduler } from "./brain/linkLeadsScheduler";
 import { runSidecarBackup, startBackupScheduler } from "./brain/backup";
 import { startLearningScheduler } from "./brain/learning";
+import { startPlanHoyScheduler } from "./brain/planHoy";
 import { arrancarWorkerCampanas } from "./campanas/worker";
 import { repasarTomasManuales } from "./campanas/manual";
 
@@ -102,6 +103,7 @@ async function main(): Promise<void> {
   // de ajuste de estrategia solo (semanal). Best-effort — nunca tumba el arranque.
   try {
     startLearningScheduler();
+    startPlanHoyScheduler();
   } catch (e) {
     console.error("[learn] no se pudo arrancar el aprendizaje automático:", (e as Error).message);
   }

@@ -30,9 +30,10 @@ import { logActionAudit } from "../../brain/audit";
 import { insertConPhone } from "../../brain/phoneColumn";
 import { filaDe, telefonoDeChat } from "../../brain/identidadLead";
 import { getEstrategiaCSA } from "../../brain/estrategia";
-import { runAgent, agentModel } from "../../ai/agentTools";
+import { runAgent, agentModel, ejecutarAccion } from "../../ai/agentTools";
+import { planDeHoy, decidirPropuesta } from "../../brain/planHoy";
 import { runLearning } from "../../brain/learning";
-import { getLeccionesTexto, extractAndStoreLessons, listLecciones, storeLeccion } from "../../brain/lecciones";
+import { getLeccionesTexto, extractAndStoreLessons, listLecciones, olvidarLeccion, storeLeccion } from "../../brain/lecciones";
 import { getInformesTexto } from "../../brain/informesCatalogo";
 import { temasConocimiento } from "../../brain/conocimientoFuente";
 import { logPregunta, listPreguntas } from "../../brain/preguntas";
@@ -634,9 +635,10 @@ export function registerNoteRoutes(app: FastifyInstance): void {
   // Solo lectura (no ejecuta acciones — eso es idea 4, con aprobación).
   app.post("/intel/agent", async (req, reply) => {
     if (!brainConfigured()) return reply.status(503).send({ ok: false, error: "brain-not-configured" });
-    const body = (req.body ?? {}) as { question?: string; history?: Array<{ role: string; content: string }> };
+    const body = (req.body ?? {}) as { question?: string; history?: Array<{ role: string; content: string }>; prueba?: boolean; enDirecto?: boolean };
     const question = String(body.question ?? "").trim();
     if (!question) return reply.status(400).send({ ok: false, error: "question vacía" });
+    const prueba = body.prueba === true;
     // ULTRAOMNIPRESENCIA (2026-07-30): el retrato del negocio y el plan
     // comercial van PRE-INYECTADOS — antes el retrato solo llegaba si el modelo
     // decidía llamar a foto_negocio(), así que muchas respuestas salían sin
@@ -820,10 +822,9 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       "REGLA DE ORO al crear: NO inventes datos. Un evento/recordatorio NECESITA un título claro y un CUÁNDO",
       "(fecha y, para citas/llamadas, la hora). Si Fran no te ha dado la fecha/hora, o no sabes a qué lead se refiere",
       "cuando es ambiguo, NO llames a la herramienta: responde con UNA pregunta corta pidiendo el dato que falta.",
-      "Solo llama a la herramienta de creación cuando tengas todo. Tras crear, confirma en UNA frase lo que hiciste",
-      "(qué y cuándo). Si Fran te pide crear varias cosas, hazlas y confírmalas.",
-      "Cuando hayas CREADO algo en la agenda/recordatorio/aviso (y solo entonces), añade como ÚLTIMA línea, sin nada",
-      "después, exactamente: [[AGENDA_ACTUALIZADA]]  (para que el dashboard refresque la agenda al instante).",
+      "Solo llama a la herramienta de creación cuando tengas todo. Estas herramientas PREPARAN: a Fran le sale debajo de",
+      "tu respuesta lo que se va a crear, con «Crear» y «Descartar», y no se crea nada hasta que pulsa. Di en UNA frase qué",
+      "le dejas preparado (qué, cuándo y con quién); nunca digas que ya está creado.",
       "",
       "ACCIÓN — ABRIR EL CRM CON UNA VISTA FILTRADA: si Fran te pide explícitamente VER/FILTRAR/ABRIR un",
       "conjunto de leads EN EL CRM (p.ej. «muéstrame en el CRM los que mencionan Black Friday sin compra»),",
@@ -841,7 +842,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       "- financiero — finView: ventas | gastos | tesoreria | facturacion (gastos = Gastos & Margen; tesoreria = cobros/seQura).",
       "- marketing — marketingView: publicidad (Inversión/Ads) | email (Email marketing/Kajabi).",
       "- catalogo — catalogoView: productos | contenido (el contenido gratuito).",
-      "- planificacion: plan comercial anual. - conectores: Análisis de llamadas — conectorView: propuestas | rendimiento.",
+      "- planificacion — planView: plan | talleres | estrategias (plan comercial, talleres y registro de estrategias). - conectores: Análisis de llamadas — conectorView: propuestas | rendimiento.",
       "",
       "LO QUE VES (21-12-2026): TODO lo que enseña el dashboard, con consultar_datos (tesorería y seQura, Ads por plataforma y",
       "producto, email marketing, gastos uno a uno, alumnos uno a uno, estrategias…). Lo único que no está es lo que el propio",
@@ -871,7 +872,7 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       '"¿cómo va la facturación?" → financiero/facturacion; "¿cuánto llevamos en Ads?" → marketing), responde en',
       "una frase y, SOLO si de verdad ayuda navegar (no lo hagas por rutina), añade como ÚLTIMA línea, sin nada",
       "después: " + '[[IR_A]]{"tab":"financiero","finView":"facturacion"}' + " (usa las claves del mapa de arriba; la",
-      "sub-vista — finView/segView/marketingView/conectorView/catalogoView — solo la que corresponda a esa tab; para",
+      "sub-vista — finView/segView/marketingView/conectorView/catalogoView/planView — solo la que corresponda a esa tab; para",
       'una factura concreta añade "facturaNumero":"<nº>"). Ejemplos: renovaciones → {"tab":"rendimiento","segView":"renovaciones"};',
       'email marketing → {"tab":"marketing","marketingView":"email"}; rendimiento de llamadas → {"tab":"conectores","conectorView":"rendimiento"};',
       'gastos → {"tab":"financiero","finView":"gastos"}. Nunca la combines con [[VISTA_CRM]] en la misma respuesta.',
@@ -885,35 +886,99 @@ export function registerNoteRoutes(app: FastifyInstance): void {
       "",
       "FORMATO: español de España, directo y BREVE (Fran lo lee en una ventana pequeña mientras trabaja).",
       "Arranca con el titular/respuesta; si son acciones, lista corta con nombres; máx ~130 palabras (las líneas [[...]] no cuentan).",
+      "Con cada cifra di DE DÓNDE sale y DE QUÉ FECHA es, al final y en corto: «Fuente: Facturación, 1 al 24 de diciembre».",
+      "Para comparar varias cosas con las mismas columnas usa una TABLA markdown (| Producto | Ventas |), máx. 5 columnas y 12 filas;",
+      "si es más larga, el archivo y un resumen. Cuando nombres a un lead del que tengas el teléfono, escríbelo como enlace a su",
+      "ficha: [Nombre Apellido](lead:34600111222), con el teléfono REAL en cifras. Sin teléfono, el nombre a secas.",
+      "Hoy es la fecha de arriba: si un plan, una oferta o un precio de lanzamiento ya ha pasado, dilo en pasado y no lo ofrezcas.",
       "",
       hist ? "=== CONVERSACIÓN PREVIA ===\n" + hist + "\n" : "",
       `Fran: ${question}`,
     ].filter(Boolean).join("\n");
+    const actor = actorFrom(req);
+    // `archivos` y `acciones` son HECHOS (lo que se fabricó o se dejó preparado de verdad):
+    // el dashboard pinta sus botones aunque el modelo no escriba nada.
+    const cerrar = (r: Awaited<ReturnType<typeof runAgent>>) => {
+      if (!prueba) {
+        // Aprende si Fran corrigió o enseñó algo, y apunta la pregunta en el banco (sin bloquear la respuesta).
+        void extractAndStoreLessons(question, r.text, actor);
+        void logPregunta({ pregunta: question, respuesta: r.text, toolsUsed: r.toolsUsed?.length ?? 0, actor });
+      }
+      return { ok: true, answer: r.text, toolsUsed: r.toolsUsed, archivos: r.archivos, acciones: r.acciones };
+    };
+
+    // EN DIRECTO (24-12-2026): la respuesta se ve mientras se escribe. Sin `enDirecto`, JSON de una vez.
+    if (body.enDirecto === true) {
+      const parar = new AbortController();
+      reply.hijack();
+      reply.raw.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+      const enviar = (o: unknown) => {
+        if (!reply.raw.writableEnded && !reply.raw.destroyed) reply.raw.write(`data: ${JSON.stringify(o)}\n\n`);
+      };
+      // Si cierran la ventana, se deja de gastar.
+      reply.raw.on("close", () => parar.abort());
+      const latido = setInterval(() => enviar({ tipo: "latido" }), 15_000);
+      try {
+        const r = await runAgent(prompt, agentModel, actor, { avance: enviar, senal: parar.signal, prueba });
+        enviar(r.text ? { tipo: "fin", ...cerrar(r) } : { tipo: "fin", ok: false, error: "Fransua no está disponible ahora mismo." });
+      } catch (e) {
+        if (!parar.signal.aborted) {
+          req.log.warn({ err: e }, "[fransua] la respuesta en directo ha fallado");
+          enviar({ tipo: "fin", ok: false, error: "Fransua no está disponible ahora mismo." });
+        }
+      } finally {
+        clearInterval(latido);
+        reply.raw.end();
+      }
+      return reply;
+    }
+
     try {
-      const r = await runAgent(prompt, agentModel, actorFrom(req));
+      const r = await runAgent(prompt, agentModel, actor, { prueba });
       if (!r.text) return reply.status(503).send({ ok: false, error: "IA no disponible ahora mismo." });
-      // APRENDIZAJE por interacción (async, best-effort): si en este intercambio
-      // Fran corrigió/enseñó algo, se extrae y guarda la lección para el futuro.
-      void extractAndStoreLessons(question, r.text, actorFrom(req));
-      // BANCO DE PREGUNTAS (async, best-effort): registra la pregunta y marca si
-      // quedó SIN RESOLVER, para revisarla y enseñarle la respuesta (ver
-      // brain/preguntas.ts + GET/POST /intel/preguntas).
-      void logPregunta({ pregunta: question, respuesta: r.text, toolsUsed: r.toolsUsed?.length ?? 0, actor: actorFrom(req) });
-      // `archivos`: lo que generar_archivo fabricó DE VERDAD en esta respuesta
-      // (17-12-2026). El dashboard pinta un botón por cada uno aunque el modelo
-      // no escriba el trailer [[INFORME]].
-      return { ok: true, answer: r.text, toolsUsed: r.toolsUsed, archivos: r.archivos };
+      return cerrar(r);
     } catch (e) {
       return reply.status(502).send({ ok: false, error: "IA no disponible", message: (e as Error).message });
     }
   });
 
+  // Una persona ha dado el visto bueno a algo que Fransua dejó preparado.
+  app.post("/intel/agent/accion", async (req, reply) => {
+    if (!brainConfigured()) return reply.status(503).send({ ok: false, error: "brain-not-configured" });
+    const b = (req.body ?? {}) as { herramienta?: string; args?: Record<string, unknown> };
+    const r = await ejecutarAccion(String(b.herramienta ?? ""), b.args ?? {}, actorFrom(req));
+    return r.ok ? { ok: true, texto: r.texto } : reply.status(400).send({ ok: false, error: r.texto });
+  });
+
+  // LO QUE HARÍA HOY: con quién, qué y por qué. Se piensa una vez al día; `?refresh=1` lo rehace.
+  app.get("/intel/plan-hoy", async (req, reply) => {
+    if (!brainConfigured()) return reply.status(503).send({ ok: false, error: "brain-not-configured" });
+    try {
+      return { ok: true, ...(await planDeHoy({ rehacer: (req.query as any)?.refresh === "1" })) };
+    } catch (e) {
+      return reply.status(502).send({ ok: false, error: (e as Error).message });
+    }
+  });
+  app.post("/intel/plan-hoy/decision", async (req, reply) => {
+    if (!brainConfigured()) return reply.status(503).send({ ok: false, error: "brain-not-configured" });
+    const b = (req.body ?? {}) as { id?: string; decision?: string; motivo?: string };
+    if (!b.id || !["aceptada", "descartada", "pendiente"].includes(String(b.decision))) return reply.status(400).send({ ok: false, error: "id y decision requeridos" });
+    const r = await decidirPropuesta(b.id, b.decision as "aceptada" | "descartada" | "pendiente", String(b.motivo ?? ""), actorFrom(req));
+    return r.ok ? r : reply.status(400).send(r);
+  });
+
   // LECCIONES aprendidas por Fransua (kind='leccion') — para UI/depuración.
   app.get("/intel/lecciones", async (req, reply) => {
     if (!brainConfigured()) return reply.status(503).send({ ok: false, error: "brain-not-configured" });
-    const limit = Math.min(Number((req.query as any)?.limit) || 30, 100);
+    const limit = Math.min(Number((req.query as any)?.limit) || 200, 400);
     const items = await listLecciones(limit);
     return { ok: true, items };
+  });
+  // Olvidar (o recuperar) algo que aprendió mal.
+  app.patch("/intel/lecciones/:id", async (req, reply) => {
+    if (!brainConfigured()) return reply.status(503).send({ ok: false, error: "brain-not-configured" });
+    const r = await olvidarLeccion(String((req.params as any).id), actorFrom(req), (req.body as any)?.borrada !== false);
+    return r.ok ? r : reply.status(400).send(r);
   });
 
   // AGENDA · APRENDER LA ESTRUCTURA DE FRAN: analiza su agenda importada

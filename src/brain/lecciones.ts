@@ -53,7 +53,16 @@ export async function storeLeccion(entry: LeccionEntry): Promise<{ ok: boolean; 
 
 let leccionesCache: { texto: string; at: number } | null = null;
 const TTL_MS = 90_000;
-const MAX_LECCIONES = 20;
+const MAX_LECCIONES = 60;
+const MAX_CARACTERES = 14_000;
+
+/**
+ * Días en que se examinó a Fransua con baterías de preguntas (30-07 y 21-12-2026):
+ * sus lecciones automáticas salen del examen, no de Fran, y van las últimas. Con el
+ * tope anterior de 20 habían dejado fuera TODAS las correcciones de Fran (24-12-2026).
+ * Desde entonces una batería se manda con `prueba: true` y no enseña nada.
+ */
+const DIAS_DE_EXAMEN = new Set(["2026-07-30", "2026-12-21"]);
 
 /**
  * Lecciones que NEGABAN una capacidad que Fransua ya TIENE. Se quedan en
@@ -69,6 +78,18 @@ const LECCIONES_SUPERADAS: RegExp[] = [
   /no afirmes ni infieras datos de la pantalla alumnos/,
   /fin de edicion.{0,40}vive solo en alumnos/,
   /cruces de datos que el crm no soporta \(p\.ej\. alumno/,
+  /no existe herramienta para leer la pantalla alumnos/,
+  // Conectados después (24-12-2026): WooCommerce, GA4 y consumos se leen con consultar_datos.
+  /woocommerce.{0,60}no esta(n)? conectad/,
+  /si woocommerce no esta conectado/,
+  // La lectura general (17-12-2026) da el desglose que foto_negocio no traía.
+  /foto_negocio solo/,
+  /no hay herramienta para desglose/,
+  /falte una capacidad \(p\.ej\. desglose de pagos/,
+  // Las sumas las hace el servidor, nunca el modelo.
+  /sumalas manualmente/,
+  // Las cuotas las manda el catálogo.
+  /cuotas de 325/,
 ];
 
 const normLeccion = (s: string): string =>
@@ -86,28 +107,7 @@ export async function getLeccionesTexto(): Promise<string> {
   if (leccionesCache && Date.now() - leccionesCache.at < TTL_MS) return leccionesCache.texto;
   if (!brainConfigured()) return "";
   try {
-    const sb = getSupabase();
-    const { data, error } = await sb
-      .from("fransua_log")
-      .select("payload,created_at")
-      .eq("kind", "leccion")
-      .order("created_at", { ascending: false })
-      .limit(80);
-    if (error || !data?.length) {
-      leccionesCache = { texto: "", at: Date.now() };
-      return "";
-    }
-    const seen = new Set<string>();
-    const lineas: string[] = [];
-    for (const r of data) {
-      const l = String((r.payload as any)?.leccion ?? "").trim();
-      if (!l || leccionSuperada(l)) continue;
-      const key = l.toLowerCase().replace(/\s+/g, " ");
-      if (seen.has(key)) continue;
-      seen.add(key);
-      lineas.push(`- ${l}`);
-      if (lineas.length >= MAX_LECCIONES) break;
-    }
+    const lineas = leccionesQueSeAplican(await leerLecciones(400)).map((l) => `- ${l.leccion}`);
     const texto = lineas.length
       ? "=== LECCIONES QUE HAS APRENDIDO (respétalas SIEMPRE; son correcciones de Fran, no las repitas) ===\n" +
         lineas.join("\n")
@@ -119,24 +119,75 @@ export async function getLeccionesTexto(): Promise<string> {
   }
 }
 
-/** GET crudo de las últimas lecciones (para UI/depuración). */
-export async function listLecciones(limit = 30): Promise<Array<{ at: string; leccion: string; contexto: string | null; actor: string; origen: string }>> {
-  if (!brainConfigured()) return [];
-  const sb = getSupabase();
-  const { data, error } = await sb
+export interface LeccionGuardada {
+  id: string;
+  at: string;
+  leccion: string;
+  contexto: string | null;
+  actor: string;
+  origen: string;
+}
+
+async function leerLecciones(limit: number): Promise<LeccionGuardada[]> {
+  const { data, error } = await getSupabase()
     .from("fransua_log")
-    .select("payload,created_at")
+    .select("id,payload,created_at")
     .eq("kind", "leccion")
     .order("created_at", { ascending: false })
-    .limit(Math.min(limit, 100));
-  if (error || !data) return [];
-  return data.map((r: any) => ({
-    at: r.payload?.at ?? r.created_at,
-    leccion: r.payload?.leccion ?? "",
-    contexto: r.payload?.contexto ?? null,
-    actor: r.payload?.actor ?? "Fran",
-    origen: r.payload?.origen ?? "auto",
-  }));
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  return (data ?? [])
+    .filter((r: any) => !r.payload?.borrada && String(r.payload?.leccion ?? "").trim())
+    .map((r: any) => ({
+      id: String(r.id),
+      at: r.payload?.at ?? r.created_at,
+      leccion: String(r.payload.leccion).trim(),
+      contexto: r.payload?.contexto ?? null,
+      actor: r.payload?.actor ?? "Fran",
+      origen: r.payload?.origen ?? "auto",
+    }));
+}
+
+/**
+ * Las que Fransua tiene delante al contestar: primero lo que se le enseñó a propósito,
+ * después lo deducido de una conversación y al final lo de los exámenes. PURA.
+ */
+export function leccionesQueSeAplican(todas: LeccionGuardada[]): LeccionGuardada[] {
+  const orden = (l: LeccionGuardada) => (l.origen === "tool" ? 0 : DIAS_DE_EXAMEN.has(l.at.slice(0, 10)) ? 2 : 1);
+  const vistas = new Set<string>();
+  const out: LeccionGuardada[] = [];
+  let caracteres = 0;
+  for (const l of [...todas].sort((x, y) => orden(x) - orden(y) || y.at.localeCompare(x.at))) {
+    const clave = normLeccion(l.leccion);
+    if (leccionSuperada(l.leccion) || vistas.has(clave)) continue;
+    if (out.length >= MAX_LECCIONES || caracteres + l.leccion.length > MAX_CARACTERES) break;
+    vistas.add(clave);
+    caracteres += l.leccion.length;
+    out.push(l);
+  }
+  return out;
+}
+
+/** Lo aprendido, para verlo y borrarlo. `seAplica` = Fransua la tiene delante al contestar. */
+export async function listLecciones(limit = 200): Promise<Array<LeccionGuardada & { seAplica: boolean }>> {
+  if (!brainConfigured()) return [];
+  const todas = await leerLecciones(400);
+  const usadas = new Set(leccionesQueSeAplican(todas).map((l) => l.id));
+  return todas.slice(0, limit).map((l) => ({ ...l, seAplica: usadas.has(l.id) }));
+}
+
+/** Olvida una lección (o la recupera). La fila se queda marcada: se puede deshacer. */
+export async function olvidarLeccion(id: string, actor: string, borrada = true): Promise<{ ok: boolean; error?: string }> {
+  const sb = getSupabase();
+  const { data, error } = await sb.from("fransua_log").select("payload").eq("kind", "leccion").eq("id", id).maybeSingle();
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: "esa lección ya no existe" };
+  const { borrada: _b, borradaPor: _p, ...payload } = (data.payload ?? {}) as Record<string, unknown>;
+  const nuevo = borrada ? { ...payload, borrada: new Date().toISOString(), borradaPor: actor } : payload;
+  const { error: e2 } = await sb.from("fransua_log").update({ payload: nuevo }).eq("kind", "leccion").eq("id", id);
+  if (e2) return { ok: false, error: e2.message };
+  leccionesCache = null;
+  return { ok: true };
 }
 
 /**
@@ -152,10 +203,10 @@ export async function extractAndStoreLessons(franMsg: string, fransuaAnswer: str
   const prompt = [
     "Analiza este intercambio entre Fran (comercial de CSA) y Fransua (su asistente IA).",
     "Extrae SOLO lecciones DURADERAS que Fransua deba recordar para no repetir un fallo o para",
-    "servir mejor a Fran. Cuenta como lección: (a) Fran corrige a Fransua o le dice que se equivocó,",
-    "(b) Fran le enseña un dato/regla del negocio o una preferencia suya, (c) Fransua reconoce un fallo",
-    "propio y cómo evitarlo. NO es lección: charla normal, respuestas correctas, datos efímeros de un",
-    "lead concreto, o cosas que ya son obvias.",
+    "servir mejor a Fran. Cuenta como lección SOLO si sale de lo que escribe FRAN: (a) corrige a Fransua",
+    "o le dice que se equivocó, (b) le enseña un dato o una regla del negocio, o una preferencia suya.",
+    "NO es lección: una pregunta normal, lo que Fransua dice de sí mismo o de sus límites, respuestas",
+    "correctas, datos efímeros de un lead concreto, o cosas que ya son obvias. Lo normal es que no haya ninguna.",
     "",
     `FRAN: ${fran.slice(0, 1500)}`,
     `FRANSUA: ${fransua.slice(0, 1500)}`,

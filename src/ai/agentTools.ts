@@ -772,7 +772,25 @@ const mensajesWhatsapp = tool(
  * Construye las tools de escritura ligadas al `actor` (email de sesión) para
  * poder AUDITAR quién crea cada cosa. Se reconstruyen en cada llamada a runAgent.
  */
-function buildWriteTools(actor: string) {
+/** Algo que Fransua quiere apuntar en la agenda y que espera el visto bueno de una persona. */
+export interface AccionPreparada {
+  herramienta: "crear_evento_agenda" | "crear_recordatorio" | "crear_aviso";
+  args: Record<string, unknown>;
+  titulo: string;
+  cuando: string;
+  lead: string | null;
+}
+
+/**
+ * ENSEÑAR ANTES DE CAMBIAR (24-12-2026): con `preparadas`, las tres herramientas de agenda
+ * no escriben: dejan la acción lista y el chat la enseña con «Crear» y «Descartar». Lo
+ * garantiza el código, no el prompt. Sin `preparadas` (al confirmar) escriben de verdad.
+ */
+function buildWriteTools(actor: string, preparadas?: AccionPreparada[]) {
+  const preparar = (herramienta: AccionPreparada["herramienta"], args: Record<string, unknown>, cuando: string, lead: string | null) => {
+    preparadas!.push({ herramienta, args, titulo: String(args.titulo), cuando, lead });
+    return txt(`PREPARADO, todavía SIN crear: «${args.titulo}» — ${cuando}${lead ? ` · lead: ${lead}` : ""}. A Fran le sale debajo de tu respuesta con el botón «Crear». Dile en una frase qué le has preparado; no digas que ya está hecho ni añadas [[AGENDA_ACTUALIZADA]].`);
+  };
   const audit = (action_type: string, params: Record<string, unknown>, result: string, ref: LeadRef) =>
     void logActionAudit({
       actor,
@@ -803,6 +821,7 @@ function buildWriteTools(actor: string) {
       const start = new Date(args.cuando);
       if (Number.isNaN(start.getTime())) return txt("No entendí la fecha/hora. Pídele a Fran el día y la hora exactos (o dámelo como '2026-07-25 10:00').");
       const dur = Number.isFinite(args.duracion_min) && Number(args.duracion_min) > 0 ? Number(args.duracion_min) : 30;
+      if (preparadas) return preparar("crear_evento_agenda", args, `${fmtMadrid(start)} · ${dur} min`, ref.display_name);
       const r = await createAgendaEvent({
         titulo: args.titulo,
         start_at: start.toISOString(),
@@ -841,6 +860,7 @@ function buildWriteTools(actor: string) {
       const ref = await resolveLeadRef(sb, { sourceRow: args.lead_fila, telefono: args.telefono });
       const due = new Date(args.cuando);
       if (Number.isNaN(due.getTime())) return txt("No entendí la fecha. Pídele a Fran para cuándo es el recordatorio.");
+      if (preparadas) return preparar("crear_recordatorio", args, fmtMadrid(due), ref.display_name);
       // 1) Recordatorio (tabla reminders — paridad con el flujo de notas).
       await insertConPhone(
         sb,
@@ -897,6 +917,7 @@ function buildWriteTools(actor: string) {
           allDay = false;
         }
       }
+      if (preparadas) return preparar("crear_aviso", args, allDay ? "hoy" : fmtMadrid(start), ref.display_name);
       const r = await createAgendaEvent({
         titulo: args.titulo,
         start_at: start.toISOString(),
@@ -936,6 +957,19 @@ function buildWriteTools(actor: string) {
   );
 
   return [crearEvento, crearRecordatorio, crearAviso, aprender];
+}
+
+const ACCIONES_CONFIRMABLES = new Set(["crear_evento_agenda", "crear_recordatorio", "crear_aviso"]);
+
+/** Ejecuta una acción que una persona acaba de aprobar en el chat. */
+export async function ejecutarAccion(herramienta: string, args: Record<string, unknown>, actor: string): Promise<{ ok: boolean; texto: string }> {
+  const h = ACCIONES_CONFIRMABLES.has(herramienta) ? buildWriteTools(actor).find((t) => t.name === herramienta) : undefined;
+  if (!h) return { ok: false, texto: "Esa acción no está permitida." };
+  const leidos = z.object(h.inputSchema as Record<string, z.ZodTypeAny>).safeParse(args);
+  if (!leidos.success) return { ok: false, texto: "Faltan datos para crearlo." };
+  const res = (await (h.handler as (a: unknown, e: unknown) => Promise<{ content: { text?: string }[] }>)(leidos.data, {})) ?? { content: [] };
+  const texto = res.content.map((x) => x.text ?? "").join(" ").trim();
+  return { ok: texto.startsWith("HECHO"), texto: texto.replace(/^HECHO\.\s*/, "") };
 }
 
 /**
@@ -1059,16 +1093,30 @@ export interface AgentRun {
   toolsUsed: string[];
   /** Archivos fabricados en esta respuesta (enlaces de descarga). */
   archivos: { titulo: string; url: string; formato: string }[];
+  /** Lo que propone apuntar en la agenda, pendiente del visto bueno de una persona. */
+  acciones: AccionPreparada[];
 }
+
+/** Lo que va pasando mientras contesta, para enseñarlo en el chat. */
+export type AvanceAgente = { tipo: "texto"; texto: string } | { tipo: "consulta"; herramienta: string };
 
 /**
  * Ejecuta a Fransua en modo AGENTE (con herramientas, multi-turno acotado).
  * `actor` = email de sesión (x-csa-user) para auditar las acciones de escritura.
  */
-export async function runAgent(prompt: string, model?: string, actor?: string): Promise<AgentRun> {
+export async function runAgent(
+  prompt: string,
+  model?: string,
+  actor?: string,
+  opts: { avance?: (a: AvanceAgente) => void; senal?: AbortSignal; prueba?: boolean } = {},
+): Promise<AgentRun> {
   await ensureClaudeAuth();
   const who = (actor && String(actor).trim()) || "Fran";
-  const writeTools = buildWriteTools(who);
+  const acciones: AccionPreparada[] = [];
+  // En un examen no se le enseña nada: sus lecciones echaban fuera las de Fran.
+  const writeTools = buildWriteTools(who, acciones).filter((t) => !(opts.prueba && t.name === "aprender"));
+  const parar = new AbortController();
+  opts.senal?.addEventListener("abort", () => parar.abort(), { once: true });
   const archivos: ArchivoFabricado[] = [];
   const archivoTools = buildArchivoTools(archivos, who);
   const consultarDatos = buildConsultarDatos(who);
@@ -1101,6 +1149,8 @@ export async function runAgent(prompt: string, model?: string, actor?: string): 
       // catálogo → datos → archivo; con 8 se quedaba a medias.
       maxTurns: 14,
       settingSources: [],
+      abortController: parar,
+      includePartialMessages: Boolean(opts.avance),
       ...(model ? { model } : {}),
     },
   });
@@ -1109,8 +1159,12 @@ export async function runAgent(prompt: string, model?: string, actor?: string): 
   let assistantText = "";
   const toolsUsed: string[] = [];
   for await (const msg of q as AsyncIterable<any>) {
-    if (msg.type === "assistant") {
+    if (msg.type === "stream_event") {
+      const d = msg.event?.type === "content_block_delta" ? msg.event.delta : null;
+      if (d?.type === "text_delta" && d.text) opts.avance?.({ tipo: "texto", texto: d.text });
+    } else if (msg.type === "assistant") {
       for (const block of msg.message?.content ?? []) {
+        if (block.type === "tool_use") opts.avance?.({ tipo: "consulta", herramienta: String(block.name).replace(/^mcp__fransua__/, "") });
         if (block.type === "text") assistantText += block.text;
         else if (block.type === "tool_use") toolsUsed.push(String(block.name).replace(/^mcp__fransua__/, ""));
       }
@@ -1134,6 +1188,7 @@ export async function runAgent(prompt: string, model?: string, actor?: string): 
     text: (resultText || assistantText).trim(),
     toolsUsed,
     archivos: archivos.map((a) => ({ titulo: a.nombre, url: a.url, formato: a.formato })),
+    acciones,
   };
 }
 

@@ -191,7 +191,7 @@ export async function getAgendaPlaybook(): Promise<{ texto: string; at: string |
 const STRATEGY_SINCE = "2025-04-01";
 const daysSince = (ts: number | null) => (ts ? Math.floor(Date.now() / 1000 - ts) / 86400 : Infinity);
 
-interface Cand {
+export interface Cand {
   jid: string; source_row: number | null; phone: string | null; display_name: string | null; producto: string | null;
   temperatura: string | null; resumen: string | null; silencio_dias: number;
   kind: AgendaProposal["kind"];
@@ -206,7 +206,7 @@ function esCliente(etiquetas: unknown): boolean {
 }
 
 /** Los leads que HOY piden acción, con su fila/jid para poder agendar sobre ellos. */
-async function candidateLeads(sb: ReturnType<typeof getSupabase>, max = 16): Promise<Cand[]> {
+export async function candidateLeads(sb: ReturnType<typeof getSupabase>, max = 16): Promise<Cand[]> {
   const sinceTs = Math.floor(new Date(STRATEGY_SINCE + "T00:00:00Z").getTime() / 1000);
   // Desde la foto compartida (ver intelCache.ts): era otra lectura de 2.000
   // filas contra Supabase que pedía un subconjunto de las mismas columnas.

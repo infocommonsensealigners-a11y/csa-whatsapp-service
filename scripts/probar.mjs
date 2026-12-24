@@ -15,7 +15,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 
 const RAIZ = path.resolve(import.meta.dirname, "..");
-const LIMITE_MS = 120_000;
+const LIMITE_MS = 240_000; // la más larga tarda ~90 s sola; con el ordenador cargado, el doble
 const filtro = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 
 const enScripts = readdirSync(path.join(RAIZ, "scripts")).filter((f) => /^test-.*\.tsx?$/.test(f)).map((f) => `scripts/${f}`);

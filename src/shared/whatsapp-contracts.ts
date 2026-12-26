@@ -14,6 +14,11 @@ export type WaConnectionState = "open" | "connecting" | "close" | "needs_qr";
 
 export interface WaStatus {
   state: WaConnectionState;
+  /**
+   * Desde cuándo falta la sesión (epoch s). null = abierta, o un corte de menos
+   * de 3 min (un despliegue). No cambia hasta que vuelve. También en /health.
+   */
+  caidoDesde?: number | null;
   /** PNG dataURL del QR de emparejamiento cuando state === "needs_qr". */
   qrDataUrl: string | null;
   me: { jid: string; name: string } | null;

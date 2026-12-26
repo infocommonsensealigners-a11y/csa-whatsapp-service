@@ -358,7 +358,7 @@ const leadsFiltrados = tool(
         `${r.total} leads cumplen el filtro (el CRM entero, de todos los orígenes y estados, son ${r.totalCrm}) [${partes.join(" · ") || "sin filtros"}].`,
         r.sinCoincidencia?.length ? `⚠️ Sin coincidencia en el CRM: ${r.sinCoincidencia.join(", ")} (revisa cómo se escribe).` : "",
         r.reentradas ? `De ellos, ${r.nuevos} NUEVOS (primera vez; es lo que el dashboard llama «Leads nuevos») y ${r.reentradas} reentradas (ya estaban en el CRM).` : "",
-        `Por origen PRINCIPAL (como en la pantalla del dashboard; úsalo para «qué origen trae más»): ${reparto(r.porOrigenPrincipal) || "—"}`,
+        `Por origen PRINCIPAL (el PRIMERO por el que entró cada persona, como en los informes; la columna Origen de la pantalla enseña el ÚLTIMO, así que puede no coincidir. Úsalo para «qué origen trae más»): ${reparto(r.porOrigenPrincipal) || "—"}`,
         `Por origen de ESTA entrada (cuenta las reentradas): ${reparto(r.porOrigen) || "—"}`,
         `Por estado: ${reparto(r.porEstado) || "—"}`,
         muestra.length ? `Muestra (${muestra.length}${(r.total ?? 0) > muestra.length ? ` de ${r.total}` : ""}):\n${muestra.join("\n")}` : "",

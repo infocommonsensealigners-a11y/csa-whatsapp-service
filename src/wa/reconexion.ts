@@ -63,3 +63,22 @@ export function decidirCierre(p: {
     siguienteMs: Math.min(retrasoMs * 2, TOPE_BACKOFF_MS),
   };
 }
+
+/** Un despliegue vuelve a «open» bastante antes: con menos de esto no es una caída. */
+export const MARGEN_CAIDA_S = 180;
+
+/**
+ * Cuándo empezó la caída (epoch s), o null con la sesión abierta. Se fija al
+ * DEJAR de estar «open» y no se toca hasta volver: sin móvil vinculado el estado
+ * da vueltas (needs_qr → close → connecting → needs_qr) cada pocos minutos, y una
+ * fecha que cambiara con cada vuelta volvería a sacar un aviso ya cerrado.
+ */
+export function inicioCaida(desde: number | null, estado: WaConnectionState, ahoraS: number): number | null {
+  if (estado === "open") return null;
+  return desde ?? ahoraS;
+}
+
+/** Lo que se enseña fuera: nada hasta que dure más que un despliegue. */
+export function caidaVisible(desde: number | null, ahoraS: number): number | null {
+  return desde !== null && ahoraS - desde >= MARGEN_CAIDA_S ? desde : null;
+}

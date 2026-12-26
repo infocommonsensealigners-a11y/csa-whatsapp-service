@@ -8,7 +8,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { aiQueuePending, getMeta, statusCounts } from "../../db/db";
-import { getMe, getQrDataUrl, getWaState, resetSession } from "../../wa/socket";
+import { getCaidoDesde, getMe, getQrDataUrl, getWaState, resetSession } from "../../wa/socket";
 import { estadoHistorial } from "../../wa/historial";
 import { saludWa } from "../../wa/salud";
 import { runSidecarBackup } from "../../brain/backup";
@@ -37,6 +37,7 @@ export function registerStatusRoutes(app: FastifyInstance): void {
     ok: true,
     db: true, // openDb() ya corrió en el bootstrap; si fallara, el proceso no llega aquí
     wa: getWaState(),
+    caidoDesde: getCaidoDesde(),
   }));
 
   app.get("/status", async (): Promise<WaStatus> => {
@@ -44,6 +45,7 @@ export function registerStatusRoutes(app: FastifyInstance): void {
     const me = getMe();
     return {
       state: getWaState(),
+      caidoDesde: getCaidoDesde(),
       qrDataUrl: getQrDataUrl(),
       me: me ? { jid: me.jid, name: me.name } : null,
       counts: statusCounts(),

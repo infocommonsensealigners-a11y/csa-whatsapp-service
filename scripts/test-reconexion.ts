@@ -1,15 +1,20 @@
 /**
- * Test de la decisión de reconexión (src/wa/reconexion.ts). Sin red ni socket.
+ * Test de la decisión de reconexión y de desde cuándo falta la sesión
+ * (src/wa/reconexion.ts). Sin red ni socket.
  *   npx tsx scripts/test-reconexion.ts
  */
 import { DisconnectReason } from "baileys";
+import type { WaConnectionState } from "../src/shared/whatsapp-contracts";
 import {
   COD_LOGGED_OUT,
   COD_RESTART_REQUIRED,
   COD_TIMED_OUT,
+  MARGEN_CAIDA_S,
   PAUSA_QR_MS,
   TOPE_BACKOFF_MS,
+  caidaVisible,
   decidirCierre,
+  inicioCaida,
 } from "../src/wa/reconexion";
 
 let ok = 0;
@@ -99,6 +104,28 @@ igual(
   decidirCierre({ statusCode: 500, estadoPrevio: "open", retrasoMs: 60_000, ahoraMs: AHORA, ultimoReinicioYaMs: 0 }),
   { accion: "esperar", ms: 60_000, siguienteMs: 60_000 }
 );
+
+// DESDE CUÁNDO FALTA LA SESIÓN. Se pasa la película de estados con su hora.
+const T = 1_797_440_000;
+const pelicula = (desde: number | null, pasos: Array<[WaConnectionState, number]>): number | null =>
+  pasos.reduce<number | null>((d, [estado, t]) => inicioCaida(d, estado, T + t), desde);
+
+igual("abierta → sin caída", pelicula(null, [["open", 0]]), null);
+igual("deja de estar abierta → esa hora", pelicula(null, [["open", 0], ["close", 100]]), T + 100);
+igual(
+  "sin móvil vinculado el estado da vueltas y la hora no se mueve",
+  pelicula(null, [["open", 0], ["close", 100], ["connecting", 103], ["needs_qr", 105], ["close", 265], ["connecting", 268], ["needs_qr", 270], ["close", 9_000]]),
+  T + 100
+);
+igual("vuelve a abrir → se borra", pelicula(T + 100, [["connecting", 200], ["needs_qr", 201], ["open", 400]]), null);
+igual("y la siguiente caída lleva su propia hora", pelicula(T + 100, [["open", 400], ["close", 500]]), T + 500);
+igual("reinicio en plena caída: sigue la hora guardada", pelicula(T + 100, [["connecting", 5_000], ["needs_qr", 5_002]]), T + 100);
+igual("arranque sin nada guardado y sin sesión → desde el arranque", pelicula(null, [["connecting", 0], ["needs_qr", 2]]), T);
+
+igual("sin caída no se enseña nada", caidaVisible(null, T), null);
+igual("un despliegue (90 s) no se enseña", caidaVisible(T, T + 90), null);
+igual("a un segundo de los 3 min, tampoco", caidaVisible(T, T + MARGEN_CAIDA_S - 1), null);
+igual("a los 3 min sí, con la hora en que empezó", caidaVisible(T, T + MARGEN_CAIDA_S), T);
 
 console.log(`\n${ok} OK, ${fallos} fallos`);
 if (fallos > 0) process.exit(1);

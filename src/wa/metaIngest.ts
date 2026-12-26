@@ -145,7 +145,8 @@ export function ingestarDesdeMeta(lista: MensajeMeta[], now = Math.floor(Date.no
       ensureChat.run({ jid, phone: telefonoEs(jid), display_name: !m.fromMe && m.nombre ? m.nombre : "", now });
       const r = insertar.run({
         chat_jid: jid, id, from_me: m.fromMe ? 1 : 0, ts, type: tipo, text: texto,
-        raw_json: JSON.stringify({ origen: "meta", wamid: m.wamid }),
+        // El nombre de perfil se guarda aparte: en `display_name` puede mandar el de la agenda de Fran.
+        raw_json: JSON.stringify({ origen: "meta", wamid: m.wamid, ...(!m.fromMe && m.nombre ? { nombre: m.nombre } : {}) }),
       });
       if (r.changes > 0) bump.run({ jid, ts, preview: previewDe(tipo, texto), now });
       return r.changes > 0;

@@ -34,10 +34,11 @@ import pino from "pino";
 import QRCode from "qrcode";
 import fs from "node:fs";
 import { config } from "../config";
+import { getMeta, setMeta } from "../db/db";
 import { isGroupJid, isNewsletterJid } from "./jidPhone";
 import type { WaConnectionState } from "../shared/whatsapp-contracts";
 import type { GroupMetadata } from "baileys";
-import { TOPE_BACKOFF_MS, decidirCierre } from "./reconexion";
+import { TOPE_BACKOFF_MS, caidaVisible, decidirCierre, inicioCaida } from "./reconexion";
 
 const log = pino({ level: "info", base: undefined });
 /**
@@ -76,6 +77,8 @@ let shuttingDown = false;
 let guardadoCreds: Promise<void> = Promise.resolve();
 /** Última reconexión inmediata por 515 (ver ./reconexion.ts). */
 let ultimoReinicioYaMs = 0;
+/** Desde cuándo falta la sesión (epoch s). undefined = aún sin leer de la base. */
+let caidaDesde: number | null | undefined;
 
 type EventRegistration = {
   event: keyof BaileysEventMap;
@@ -87,7 +90,21 @@ const registrations: EventRegistration[] = [];
 type StateListener = (s: WaConnectionState) => void;
 const stateListeners: StateListener[] = [];
 
+/** Se guarda en la base para que un reinicio en plena caída no la ponga a cero. Nunca lanza. */
+function anotarCaida(estado: WaConnectionState): void {
+  try {
+    if (caidaDesde === undefined) caidaDesde = Number(getMeta("wa_caido_desde")) || null;
+    const sig = inicioCaida(caidaDesde, estado, Math.floor(Date.now() / 1000));
+    if (sig === caidaDesde) return;
+    caidaDesde = sig;
+    setMeta("wa_caido_desde", sig === null ? "" : String(sig));
+  } catch (err) {
+    log.warn({ err: (err as Error).message }, "wa: no se pudo anotar desde cuándo falta la sesión");
+  }
+}
+
 function setState(next: WaConnectionState): void {
+  anotarCaida(next); // antes del corte de abajo: se arranca ya en «connecting»
   if (state === next) return;
   state = next;
   log.info({ state: next }, "wa: cambio de estado");
@@ -102,6 +119,11 @@ export function getWaState(): WaConnectionState {
 
 export function getQrDataUrl(): string | null {
   return qrDataUrl;
+}
+
+/** Desde cuándo (epoch s) no hay sesión, o null si la hay o el corte no llega a 3 minutos. */
+export function getCaidoDesde(): number | null {
+  return caidaVisible(caidaDesde ?? null, Math.floor(Date.now() / 1000));
 }
 
 /** Nuestra cuenta: jid con teléfono, nombre y, si WhatsApp lo dio al abrir, nuestro @lid. */
@@ -299,7 +321,7 @@ export async function startWhatsapp(): Promise<void> {
         .catch((err) => log.error({ err: (err as Error).message }, "wa: no se pudieron guardar las credenciales"));
     });
     s.ev.on("connection.update", (update) => {
-      void handleConnectionUpdate(update);
+      void handleConnectionUpdate(s, update);
     });
     for (const { event, handler } of registrations) {
       s.ev.on(event, handler as never);
@@ -338,6 +360,9 @@ function scheduleReconnect(
  * Usado por POST /session/reset y automáticamente tras un loggedOut.
  */
 export async function resetSession(): Promise<void> {
+  // Una reconexión en espera abriría un segundo socket encima del nuevo.
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
   teardownSocket();
   fs.rmSync(config.authDir, { recursive: true, force: true });
   fs.mkdirSync(config.authDir, { recursive: true });
@@ -403,17 +428,23 @@ function teardownSocket(): void {
 }
 
 async function handleConnectionUpdate(
+  s: WASocket,
   update: Partial<BaileysEventMap["connection.update"]>
 ): Promise<void> {
+  // Un socket ya sustituido no decide nada: su QR o su cierre tumbarían al bueno.
+  // (Solo la conexión: sus mensajes y credenciales sí se guardan, WhatsApp no los repite.)
+  if (s !== sock) return;
   const { connection, lastDisconnect, qr } = update;
 
   if (qr) {
+    let png: string | null = null;
     try {
-      qrDataUrl = await QRCode.toDataURL(qr, { margin: 1, width: 320 });
+      png = await QRCode.toDataURL(qr, { margin: 1, width: 320 });
     } catch (err) {
       log.error({ err }, "wa: error generando dataURL del QR");
-      qrDataUrl = null;
     }
+    if (s !== sock) return; // se cerró mientras se pintaba
+    qrDataUrl = png;
     setState("needs_qr");
   }
 

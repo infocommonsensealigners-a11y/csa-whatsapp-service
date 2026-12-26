@@ -139,6 +139,7 @@ async function main(): Promise<void> {
         { id: "A3", ts: ahora - 100, tipo: "text", texto: "¿seguís ahí?" },
       ],
       salientes: [ahora - 50],
+      sobrePaciente: [],
     }],
     "persona normal: por hora, con su nombre de perfil y su teléfono"
   );
@@ -152,6 +153,7 @@ async function main(): Promise<void> {
         { id: "G2", ts: ahora - 250, tipo: "text", texto: "de la estancia" },
       ],
       salientes: [ahora - 240],
+      sobrePaciente: [],
     }],
     "gemelos: una entrada, sin repetir y con el que se pudo leer"
   );
@@ -177,6 +179,20 @@ async function main(): Promise<void> {
   ok(!todo.some((c) => c.jid === `34600777888${PN}`), "lo de hace 50 días no sale ni pidiéndolo");
   const lucia = todo.find((c) => c.jid === `34600111222${PN}`);
   ok(lucia?.entrantes.length === 3 && lucia.previoEntrante === null, "con 45 días, lo de hace 40 entra en la lista");
+
+  // Lo hablado sobre si es paciente, aunque sea de hace meses y la respuesta no lleve la palabra.
+  const P = `34600999111${PN}`;
+  fila(P, "P1", ahora - 130 * DIA, { mio: true, texto: "Eres Doctor o paciente?" });
+  fila(P, "P2", ahora - 130 * DIA + 5, { texto: "Buenas" });
+  fila(P, "P3", ahora - 130 * DIA + 9, { texto: "Soy ortodoncista" });
+  fila(P, "P4", ahora - 100 * DIA, { texto: "de otra cosa" });
+  fila(P, "P5", ahora - 15, { texto: "Hola, quiero información" });
+  const pac = ((await pedir(desde, "prueba")).json() as { chats: ChatEntrante[] }).chats.find((c) => c.jid === P);
+  igual(pac?.sobrePaciente, [
+    { ts: ahora - 130 * DIA, mio: true, texto: "Eres Doctor o paciente?" },
+    { ts: ahora - 130 * DIA + 5, mio: false, texto: "Buenas" },
+    { ts: ahora - 130 * DIA + 9, mio: false, texto: "Soy ortodoncista" },
+  ], "la pregunta de hace meses, con lo que contestó y nada más");
 
   // El nombre de quien solo tiene mensajes del volcado (sin nombre dentro) sale de la agenda, si es el suyo.
   fila(`34600888999${PN}`, "N1", ahora - 20, { texto: "hola" });

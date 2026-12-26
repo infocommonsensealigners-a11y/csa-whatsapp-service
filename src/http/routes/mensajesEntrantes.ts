@@ -42,6 +42,11 @@ export interface ChatEntrante {
   entrantes: Array<{ id: string; ts: number; tipo: string; texto: string | null }>;
   /** Horas (epoch s) de los nuestros desde «desde». */
   salientes: number[];
+  /**
+   * Lo hablado sobre si es paciente, de CUALQUIER fecha y por orden: los mensajes con esa palabra y,
+   * tras uno nuestro («¿eres doctor o paciente?»), lo que contestó. «Sii» no dice nada sin la pregunta.
+   */
+  sobrePaciente: Array<{ ts: number; mio: boolean; texto: string }>;
 }
 
 interface FilaMensaje { jid: string; id: string; mio: number; ts: number; tipo: string; texto: string | null; stub: string | null }
@@ -75,6 +80,23 @@ function nombreDePerfil(canon: string, jids: string[]): string | null {
   // Al fundir dos chats, `notify` pudo quedarse con el nombre de la agenda: ese no cuenta.
   const deFran = new Set(agenda.map((a) => noVacio(a.name)));
   return agenda.map((a) => noVacio(a.notify)).find((n) => n && !deFran.has(n)) ?? null;
+}
+
+/** Cuánto se espera la respuesta a un mensaje nuestro, y cuántos suyos se miran («Buenas» · «Soy ortodoncista»). */
+const RESPUESTA_S = 3 * 86_400;
+const RESPUESTAS = 3;
+
+function sobrePaciente(jids: string[]): ChatEntrante["sobrePaciente"] {
+  const db = getDb();
+  const de = jids.map(() => "?").join(",");
+  const vivo = `m.chat_jid IN (${de}) AND ${ES_MENSAJE} AND m.stub IS NULL AND m.revoked = 0 AND m.deleted_for_me = 0 AND m.text IS NOT NULL`;
+  type F = { id: string; mio: number; ts: number; texto: string };
+  const hallados = db.prepare(`SELECT m.id, m.from_me AS mio, m.ts, m.text AS texto FROM messages m WHERE ${vivo} AND m.text LIKE '%paciente%' ORDER BY m.ts DESC LIMIT 12`).all(...jids) as F[];
+  const respuesta = db.prepare(`SELECT m.id, m.from_me AS mio, m.ts, m.text AS texto FROM messages m WHERE ${vivo} AND m.from_me = 0 AND m.ts >= ? AND m.ts <= ? ORDER BY m.ts LIMIT ${RESPUESTAS}`);
+  const todos = new Map(hallados.map((f) => [f.id, f]));
+  for (const f of hallados) if (f.mio) for (const r of respuesta.all(...jids, f.ts, f.ts + RESPUESTA_S) as F[]) todos.set(r.id, r);
+  // En el mismo segundo, primero la pregunta.
+  return [...todos.values()].sort((a, b) => a.ts - b.ts || b.mio - a.mio).map((f) => ({ ts: f.ts, mio: f.mio === 1, texto: f.texto.slice(0, 400) }));
 }
 
 /** Personas con algún mensaje suyo desde `desde`, una entrada por persona. */
@@ -123,11 +145,12 @@ export function chatsConEntrantes(desdePedido: number, ahora = Math.floor(Date.n
     const digitos = digitosDeJid(canon);
     if (!digitos && !esLid(canon)) continue; // cuentas de sistema de WhatsApp (0@s.whatsapp.net)
     const jids = jidsDe.get(canon) ?? [canon];
+    const equipo = esEquipo(canon);
     out.push({
       jid: canon,
       telefono: digitos ? `+${digitos}` : null,
       nombre: nombreDePerfil(canon, jids),
-      equipo: esEquipo(canon),
+      equipo,
       previoEntrante: previo(jids, 0),
       previoSaliente: previo(jids, 1),
       entrantes: [...p.suyos.values()]
@@ -135,6 +158,7 @@ export function chatsConEntrantes(desdePedido: number, ahora = Math.floor(Date.n
         // En la base un «esperando…» es «other», igual que un sticker: se dice cuál es, porque su texto puede llegar después.
         .map((m) => ({ id: m.id, ts: m.ts, tipo: m.stub ?? m.tipo, texto: m.stub ? null : noVacio(m.texto) })),
       salientes: [...p.nuestros.values()].sort((a, b) => a - b),
+      sobrePaciente: equipo ? [] : sobrePaciente(jids),
     });
   }
   return out.sort((a, b) => a.entrantes[0].ts - b.entrantes[0].ts);

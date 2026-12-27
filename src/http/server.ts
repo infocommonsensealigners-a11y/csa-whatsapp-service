@@ -11,6 +11,7 @@ import { registerAvatarRoutes } from "./routes/avatars";
 import { registerMediaRoutes } from "./routes/media";
 import { registerContenidoDetectadoRoutes } from "./routes/contenidoDetectado";
 import { registerProgramaRoutes } from "./routes/programa";
+import { registerPropuestasRoutes } from "./routes/propuestas";
 import { registerEventRoutes } from "./routes/events";
 import { registerBackfillRoutes } from "./routes/backfill";
 import { registerImportRoutes } from "./routes/import";
@@ -37,6 +38,7 @@ export async function startHttpServer(): Promise<FastifyInstance> {
   registerChatRoutes(app);
   registerAvatarRoutes(app);
   registerMediaRoutes(app); // GET /media/:jid/:id (con Range) + POST /media/:jid/:id/fetch (descarga bajo demanda)
+  registerPropuestasRoutes(app); // GET /propuestas-enviadas — solo lectura: a quién se le mandó una propuesta
   registerProgramaRoutes(app); // GET /programa-enviado — a quién se le mandó el dossier del programa
   registerContenidoDetectadoRoutes(app); // GET /contenido-detectado — a quién se le pasó cada contenido gratuito (por su enlace)
   registerEventRoutes(app);

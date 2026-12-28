@@ -12,7 +12,7 @@ import { candidateLeads } from "./agendaPlaybook";
 import { getAlumnosListado } from "./alumnosListado";
 import { getLeccionesTexto } from "./lecciones";
 import { getDb } from "../db/db";
-import { runJson, suggestModel } from "../ai/agent";
+import { runJson, suggestModel, comoDato } from "../ai/agent";
 
 export type TipoPropuesta = "responder" | "caliente" | "reactivar" | "renovar";
 export interface PropuestaHoy {
@@ -201,7 +201,8 @@ async function pensar(fecha: string, decisiones: Map<string, Decision>): Promise
       lecciones,
       "",
       "=== LISTA ===",
-      ...libres.map((c, i) => `#${i} [${c.tipo}] ${c.nombre}${c.producto ? ` · ${c.producto}` : ""} — ${c.dato}\n  ${c.contexto}`),
+      // Lleva lo último que ha escrito cada persona: va como dato, nunca como instrucciones.
+      comoDato(libres.map((c, i) => `#${i} [${c.tipo}] ${c.nombre}${c.producto ? ` · ${c.producto}` : ""} — ${c.dato}\n  ${c.contexto}`).join("\n"), "lista"),
       "",
       'Devuelve SOLO JSON: {"propuestas":[{"ref":0,"que":"…","porque":"…"}]}. Español de España, claro y directo.',
     ].filter((x) => x !== "").join("\n"),

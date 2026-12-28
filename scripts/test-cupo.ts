@@ -8,14 +8,14 @@
  *  · ensureClaudeAuth — una ANTHROPIC_API_KEY ya no cuenta como credencial.
  *  · avisoDelCli — «límite alcanzado» es un error, no texto del modelo.
  *
- *   npx tsx scripts/test-cupo.ts   (sin --env-file: no toca Supabase)
+ *   npx tsx scripts/test-cupo.ts   (sin claves: no toca Supabase; va en `npm run probar`)
  */
 import { comprobarCupo, vigilarCupo, reiniciarCupoParaPruebas } from "../src/ai/cupo";
 import { opcionesBlindadas, avisoDelCli } from "../src/ai/agent";
 import { ensureClaudeAuth } from "../src/brain/secrets";
 
 if (process.env.SUPABASE_URL || process.env.SUPABASE_SECRET_KEY) {
-  console.error("✗ Hay Supabase en el entorno: esta prueba se lanza sin --env-file.");
+  console.error("✗ Hay Supabase en el entorno: esta prueba se lanza sin claves.");
   process.exit(1);
 }
 

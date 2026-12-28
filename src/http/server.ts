@@ -28,6 +28,7 @@ import { registerLinkLeadsRoutes } from "./routes/linkLeads";
 import { registerSendRoutes } from "./routes/send";
 import { registerLabelRoutes } from "./routes/labels";
 import { registerCampanaRoutes } from "./routes/campanas";
+import { registerColaRoutes } from "./routes/cola";
 import { registerMensajesEntrantesRoutes } from "./routes/mensajesEntrantes";
 
 export async function startHttpServer(): Promise<FastifyInstance> {
@@ -57,6 +58,7 @@ export async function startHttpServer(): Promise<FastifyInstance> {
   registerSendRoutes(app); // /chats/:jid/send — respuesta MANUAL desde el teléfono flotante
   registerLabelRoutes(app); // /labels y /chats/:jid/labels — etiquetas BIDIRECCIONALES
   registerCampanaRoutes(app); // /campanas/marca — avisos de las campañas por la API de Meta (marca de agua + notas)
+  registerColaRoutes(app); // GET /chats-hechos y POST /cola-redaccion — la Cola del día (token obligatorio)
   registerMensajesEntrantesRoutes(app); // GET /mensajes-entrantes — quién ha escrito desde una hora (solo lectura, token obligatorio)
   // F1 (media de mensajes) cerrada 2026-08-06: descarga en vivo + servido con
   // Range + envío de adjuntos/notas de voz. Pendiente F2: tags/artifacts/jobs.

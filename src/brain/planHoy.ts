@@ -257,17 +257,3 @@ export async function decidirPropuesta(id: string, decision: Decision["decision"
   });
   return error ? { ok: false, error: error.message } : { ok: true };
 }
-
-/** De lunes a viernes, de 7:30 a 9:00 de Madrid, lo deja pensado para cuando llegue Fran. */
-export function startPlanHoyScheduler(): void {
-  if (!brainConfigured()) return;
-  let ultimoIntento = "";
-  const timer = setInterval(() => {
-    const [dia, hora] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()).replace(",", "").split(" ");
-    const hoy = fechaMadrid();
-    if (dia === "Sat" || dia === "Sun" || hora < "07:30" || hora > "09:00" || ultimoIntento === hoy) return;
-    ultimoIntento = hoy;
-    planDeHoy().catch((e) => console.warn("[plan-hoy]", (e as Error).message));
-  }, 5 * 60_000);
-  timer.unref?.();
-}
